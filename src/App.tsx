@@ -6,13 +6,16 @@ import type { BuildingId, LanguageMode, SaveData } from './game/types';
 import { I18nProvider } from './i18n';
 import type { Locale } from './i18n/types';
 import { createBattle } from './game/daySim';
+import { demoBattle } from './game/night/demo';
 import { BIOMES } from './scene/biomes';
 import { OakcrownScene, type SceneView } from './scene/OakcrownScene';
 import { DayPhaseScreen } from './screens/DayPhaseScreen';
 import { EntryGate } from './screens/EntryGate';
 import { LobbyScreen } from './screens/LobbyScreen';
 import { StagePreviewOverlay } from './screens/StagePreviewOverlay';
+import { NightHud } from './screens/NightHud';
 import { useDayController } from './screens/useDayController';
+import { useNightController } from './screens/useNightController';
 import { loadSave, writeSave } from './storage';
 import { CodexModal } from './ui/CodexModal';
 import { GuideModal } from './ui/GuideModal';
@@ -34,7 +37,10 @@ function readParams() {
     tod: tod !== null && tod !== '' && Number.isFinite(Number(tod)) ? clamp01(Number(tod)) : null,
     preview: q.get('preview') === '1',
     day: q.get('day') === '1',
-    night: Number(q.get('night')) || 1,
+    // ?night=1 mở thẳng trận đánh; ?night=1&night=3 là đêm 3; cùng ?day=1 thì night chỉ là số đêm
+    night: Number(q.getAll('night').at(-1)) || 1,
+    combat: q.has('night') && q.get('day') !== '1',
+    level: Number(q.get('level')) || null,
     capture: q.get('capture') === '1',
   };
 }
@@ -43,8 +49,13 @@ export function App() {
   const [params] = useState(readParams);
   const [save, setSave] = useState<SaveData>(() => loadSave());
   const current = levelByOrdinal(save.unlockedLevel);
-  const [view, setView] = useState<SceneView>(params.day ? 'day' : params.preview ? 'stage' : params.chapter ? 'lobby' : 'entry');
+  const [view, setView] = useState<SceneView>(params.day || params.combat ? 'day' : params.preview ? 'stage' : params.chapter ? 'lobby' : 'entry');
   const [levelNo, setLevelNo] = useState(() => {
+    if (params.level) {
+      // ?level=5 (trong chương đang chọn)
+      const base = params.chapter ? (params.chapter - 1) * LEVELS_PER_CHAPTER : 0;
+      return Math.min(LEVELS.length, Math.max(1, base + Math.trunc(params.level)));
+    }
     if (!params.chapter || params.chapter === current.chapter) return levelOrdinal(current);
     return (params.chapter - 1) * LEVELS_PER_CHAPTER + 1;
   });
@@ -69,13 +80,17 @@ export function App() {
   const day = useDayController({
     active: view === 'day',
     paused: modal !== null || storyRef.current,
-    initial: () => (params.day ? createBattle(levelNo, params.night) : null),
+    initial: () => (params.combat ? demoBattle(levelNo, params.night) : params.day ? createBattle(levelNo, params.night) : null),
     save,
     update,
   });
+  const night = useNightController({ active: view === 'day', day, save, update });
+  const fighting = view === 'day' && !!night.runner && (day.battle?.phase === 'night' || day.battle?.phase === 'night_ready');
+  const nightRef = useRef(night);
+  nightRef.current = night;
   // chỉ cho phiên QA chỉ-đọc (?capture=1): nạp thêm tài nguyên để chụp đủ cấp
   useEffect(() => {
-    if (params.capture) (window as unknown as { oakcrownQA?: unknown }).oakcrownQA = { give: day.grant };
+    if (params.capture) (window as unknown as { oakcrownQA?: unknown }).oakcrownQA = { give: day.grant, runner: () => nightRef.current.runner };
   });
   const onPreference = useCallback(
     (languageMode: LanguageMode, manualLocale?: Locale) =>
@@ -85,9 +100,16 @@ export function App() {
 
   useEffect(() => installAudioUnlock(), []);
   useEffect(() => setSoundEnabled(save.settings.sound), [save.settings.sound]);
+  // mở hộp thoại giữa trận thì tạm dừng
+  useEffect(() => {
+    if (modal && night.runner) night.runner.paused = true;
+    else if (night.runner && !night.popup) night.runner.paused = false;
+  }, [modal, night.runner, night.popup]);
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      if (!(e.target as Element).closest?.('button')) return;
+      const el = e.target as Element;
+      // nút kỹ năng trong trận đã có âm riêng
+      if (!el.closest?.('button') || el.closest('.nighthud__pad')) return;
       sfx.woodClick();
       haptic(save.settings.haptics);
     };
@@ -130,7 +152,7 @@ export function App() {
 
   const sceneTod = view === 'day' ? day.tod : tod;
   const activeCaves = useMemo(() => level.caves, [level]);
-  const story = view === 'day' && day.battle?.levelNumber === 1 && !storyClosed && !save.seenStoryChapters?.includes(1);
+  const story = view === 'day' && !params.combat && day.battle?.levelNumber === 1 && !storyClosed && !save.seenStoryChapters?.includes(1);
   storyRef.current = story;
   const close = () => setModal(null);
   const reducedMotion = save.settings.reducedMotion;
@@ -138,7 +160,8 @@ export function App() {
   return (
     <I18nProvider mode={save.languageMode} manualLocale={save.manualLocale} onPreference={onPreference}>
       <OakcrownScene
-        view={view}
+        view={fighting ? 'night' : view}
+        night={fighting ? night.runner : null}
         biome={chapter.biome}
         tod={sceneTod}
         day={view === 'day' ? day.visual : null}
@@ -151,7 +174,7 @@ export function App() {
         focusEl={focusEl}
         onPlot={onPlot}
       />
-      <main className={`ui ui--${view}${reducedMotion ? ' ui--still' : ''}`}>
+      <main className={`ui ui--${fighting ? 'night' : view}${reducedMotion ? ' ui--still' : ''}`}>
         {view === 'entry' && (
           <EntryGate
             focusRef={setFocusEl}
@@ -174,6 +197,7 @@ export function App() {
             onTod={changeTod}
             onLevel={setLevelNo}
             onPlay={(no) => {
+              night.stop();
               setLevelNo(no);
               sfx.openBell();
               day.start(no);
@@ -183,7 +207,26 @@ export function App() {
             onModal={setModal}
           />
         )}
-        {view === 'day' && day.battle && <DayPhaseScreen focusRef={setFocusEl} day={day} onBack={() => go('lobby')} onModal={setModal} />}
+        {view === 'day' && day.battle && !fighting && day.battle.phase !== 'night_ready' && (
+          <DayPhaseScreen focusRef={setFocusEl} day={day} onBack={() => go('lobby')} onModal={setModal} />
+        )}
+        {fighting && (
+          <NightHud
+            night={night}
+            battle={day.battle!}
+            onModal={setModal}
+            onLobby={() => {
+              night.stop();
+              go('lobby');
+            }}
+            onNextLevel={(no) => {
+              night.stop();
+              setLevelNo(no);
+              day.start(no);
+              setStoryClosed(false);
+            }}
+          />
+        )}
         {view === 'stage' && (
           <StagePreviewOverlay
             focusRef={setFocusEl}

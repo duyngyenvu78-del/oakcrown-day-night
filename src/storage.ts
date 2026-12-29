@@ -4,7 +4,7 @@ import type { HeroId, SaveData } from './game/types';
 export const SAVE_KEY = 'oakcrown.save';
 export const SAVE_VERSION = 1;
 /** Các tham số chỉ để xem thử: có mặt một trong số này thì không ghi save. */
-export const PREVIEW_PARAMS = ['lang', 'country', 'chapter', 'tod', 'preview', 'capture', 'day', 'night'] as const;
+export const PREVIEW_PARAMS = ['lang', 'country', 'chapter', 'tod', 'preview', 'capture', 'day', 'night', 'level'] as const;
 
 export const defaultSave = (): SaveData => ({
   version: SAVE_VERSION,
@@ -48,6 +48,8 @@ export function migrate(raw: unknown): SaveData {
   if (manualLocale) out.manualLocale = manualLocale;
   if (Array.isArray(s.seenStoryChapters)) out.seenStoryChapters = [...new Set(s.seenStoryChapters.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 6))];
   if (typeof s.dayTutorialDone === 'boolean') out.dayTutorialDone = s.dayTutorialDone;
+  const stars = Object.entries(obj(s.levelStars)).filter(([k, v]) => Number(k) >= 1 && Number(k) <= LEVELS.length && typeof v === 'number');
+  if (stars.length) out.levelStars = Object.fromEntries(stars.map(([k, v]) => [k, int(v, 0, 0, 3)]));
   if (typeof s.lives === 'number') out.lives = int(s.lives, 0);
   return out;
 }
@@ -87,4 +89,32 @@ export function writeSave(data: SaveData, search: string, store: StorageLike | n
   } catch {
     return false;
   }
+}
+
+export interface Reward {
+  crowns: number;
+  seeds: number;
+  unlocked: boolean;
+}
+
+/** Thắng màn: lưu sao cao nhất, thưởng Vương Miện / Hạt Sáng (chơi lại chỉ nhận phần sao tăng thêm), mở màn kế. */
+export function applyVictory(save: SaveData, levelNumber: number, stars: number): { save: SaveData; reward: Reward } {
+  const key = String(levelNumber);
+  const before = save.levelStars?.[key] ?? 0;
+  const gained = Math.max(0, stars - before);
+  const reward: Reward = {
+    crowns: (before === 0 ? 40 + levelNumber * 2 : 0) + gained * 20,
+    seeds: gained,
+    unlocked: levelNumber === save.unlockedLevel && levelNumber < LEVELS.length,
+  };
+  return {
+    reward,
+    save: {
+      ...save,
+      crowns: save.crowns + reward.crowns,
+      seeds: save.seeds + reward.seeds,
+      unlockedLevel: Math.max(save.unlockedLevel, Math.min(LEVELS.length, levelNumber + 1)),
+      levelStars: { ...save.levelStars, [key]: Math.max(before, stars) },
+    },
+  };
 }

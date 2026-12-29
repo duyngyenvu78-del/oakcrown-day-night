@@ -77,6 +77,35 @@ export type DayKey =
   | 'castle'
   | 'lastNight';
 
+export type NightKey =
+  | 'castle'
+  | 'pause'
+  | 'resume'
+  | 'retry'
+  | 'rearrangeDay'
+  | 'backLobby'
+  | 'victory'
+  | 'defeat'
+  | 'nextLevel'
+  | 'nearMiss'
+  | 'bossMiss'
+  | 'castleLeft'
+  | 'attack'
+  | 'dash'
+  | 'roar'
+  | 'rain'
+  | 'patch'
+  | 'recovering'
+  | 'warnBat'
+  | 'warnBoar'
+  | 'warnMarten'
+  | 'warnStag'
+  | 'warnBoss'
+  | 'preserved'
+  | 'repair'
+  | 'ruined'
+  | 'enemiesLeft';
+
 export interface Messages {
   ui: UiMessages;
   chapters: Record<BiomeId, ChapterText>;
@@ -84,6 +113,7 @@ export interface Messages {
   tribes: Record<TribeId, string>;
   synergies: Record<SynergyId, Pair>;
   day: Record<DayKey, string>;
+  night: Record<NightKey, string>;
   enemies: Record<EnemyId, string>;
   buildings: Record<BuildingId, BuildingText>;
   shards: Record<ShardId, Pair>;

@@ -1,5 +1,5 @@
 import { BUILDING_ICONS } from '../game/catalog';
-import { buildingDef, demolishRefund, plotStats } from '../game/daySim';
+import { buildingDef, demolishRefund, plotStats, repairCost } from '../game/daySim';
 import type { DayController } from '../screens/useDayController';
 import { useI18n } from '../i18n';
 import { SheetHead, STAT_LABEL } from './sheetParts';
@@ -16,6 +16,9 @@ export function UpgradeSheet({ day }: { day: DayController }) {
   const now = plotStats(placed, plot);
   const stat = t(STAT_LABEL[def.statKey]);
   const back = demolishRefund(placed);
+  const hurt = placed.hp < placed.maxHp;
+  const ruined = placed.hp <= 0;
+  const mend = repairCost(battle, plot);
   const title = placed.level === 3 ? (placed.branch === 'b' ? bName : aName) : name;
   const price = (gold: number, wood: number) => (
     <span className="price">🍓 {gold}{wood > 0 && <> · 🪵 {wood}</>}</span>
@@ -32,7 +35,16 @@ export function UpgradeSheet({ day }: { day: DayController }) {
     <section className="sheet sheet--day" data-qa="upgrade-sheet">
       <SheetHead title={`${BUILDING_ICONS[placed.id]} ${title} · ${t(placed.level === 1 ? 'lv1' : placed.level === 2 ? 'lv2' : 'lv3')}`} onClose={day.closeSheet} />
       <div className="sheet__body">
-        {placed.level === 1 && (
+        {hurt && (
+          <div className="hpline">
+            <span>{ruined ? `🧱 ${m.night.ruined}` : `${t('statHp')} ${placed.hp}/${placed.maxHp}`}</span>
+            <i><em style={{ width: `${(placed.hp / placed.maxHp) * 100}%` }} /></i>
+            <button className={`btn branch__go${battle.wood < mend ? ' is-poor' : ''}`} onClick={day.repair} data-qa="repair">
+              🔧 {m.night.repair} · 🪵 {mend}
+            </button>
+          </div>
+        )}
+        {!ruined && placed.level === 1 && (
           <>
             <p className="sheet__desc">{desc}</p>
             <ul className="facts facts--compare">
@@ -41,7 +53,7 @@ export function UpgradeSheet({ day }: { day: DayController }) {
             </ul>
           </>
         )}
-        {placed.level === 2 && (
+        {!ruined && placed.level === 2 && (
           <>
             <h3 className="sheet__evo">{m.day.evolve}</h3>
             <div className="branches">
@@ -65,7 +77,7 @@ export function UpgradeSheet({ day }: { day: DayController }) {
             </div>
           </>
         )}
-        {placed.level === 3 && (
+        {!ruined && placed.level === 3 && (
           <>
             <p className="sheet__desc">{placed.branch === 'b' ? bDesc : aDesc}</p>
             <ul className="facts">
@@ -77,7 +89,7 @@ export function UpgradeSheet({ day }: { day: DayController }) {
         )}
       </div>
       <div className="sheet__actions">
-        {placed.level === 1 && (
+        {!ruined && placed.level === 1 && (
           <button className={`btn btn--primary sheet__go${poor(def.cost[1], def.wood[1])}`} onClick={() => day.upgrade()} data-qa="upgrade">
             {m.day.upgrade}
             {price(def.cost[1], def.wood[1])}

@@ -183,7 +183,7 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   // 4 lồng đèn treo dưới cành
   const glows: Sprite[] = [sunGlow];
   const flames: Mesh[] = [];
-  const limbMat = new MeshLambertMaterial({ color: '#7a4f31', map: tex.bark });
+  const limbMat = new MeshLambertMaterial({ color: '#7a4f31', map: tex.bark, transparent: true });
   const chain = lambert('#2e2118');
   const cap = lambert('#4a2d18');
   const lanternMat = tint.lambert((b) => b.lantern, { emissive: '#ff9a20', emissiveIntensity: 0.75 });
@@ -228,6 +228,7 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
       // giữ depthWrite: chỉ lớp ngoài cùng hiện mờ, không chồng thành đám khói
       for (const m of [...leafMats, branchMat]) m.opacity = opacity;
       bark.opacity = trunk;
+      limbMat.opacity = trunk < 1 ? trunk * 0.7 : 1;
       const faded = opacity < 0.97;
       for (const o of crown.children) o.castShadow = opacity > 0.6;
       for (const o of prepass) {

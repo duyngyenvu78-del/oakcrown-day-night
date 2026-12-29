@@ -39,17 +39,29 @@ Vòng pha: `day → dusk → night_ready → (runDawnHarvest) → dawn → day`.
 
 `?capture=1` (phiên chỉ đọc) mở `window.oakcrownQA.give(gold, wood)` cho script chụp ảnh.
 
-## Prompt 3 — Pha Đêm: chiến đấu
-Điểm nối: `startNightCombat(state: BattleState): NightSetup | null` (chỉ khác `null` khi `phase === 'night_ready'`), trả `{ levelNumber, night, plots (bản sao), synergies, wave }`.
-- Thêm `'night'` vào `Phase`, chèn giữa `night_ready` và `runDawnHarvest`. Nút "Sang Bình Minh" trong `NightReadyCard` hiện đóng vai trận đánh; thay thẻ này bằng combat.
-- Sau trận: ghi `hp` còn lại vào `plots`, gọi `runDawnHarvest`; sửa bằng `repairPlot` (đã có, chưa có nút).
-- `game/combat/` thuần, bước cố định 1/60 s; `SpatialGrid` ô 2 đơn vị, bán kính 18.
-- Quái (`ENEMIES[id]`: `power, flying, charger`) sinh tại `CAVE_VECTORS[dir] * CAVE_DISTANCE` theo `wave.groups` và `wave.boss`. `computeSynergies().defense[i]` là hệ số cộng cho bãi `i`.
-- `defensePower/threatPower` hiện là ước lượng để hiển thị, chưa phải cân bằng combat.
-- Vua Cáo: `createFox` đã tách nhóm, `World.faceFox` đang dùng cho pha ngày.
+## Pha Ban Đêm (Prompt 3, đã xong)
+| File | Vai trò |
+|---|---|
+| `game/night/nightSim.ts` | Combat thuần TS, bước 1/60 s (kẹp ≤ 0.05), sửa trực tiếp `NightState` |
+| `game/night/grid.ts`, `types.ts`, `demo.ts` | Spatial Grid, kiểu, đội hình mẫu cho `?night=1` |
+| `screens/nightRunner.ts` | Vòng lặp (do cảnh 3D gọi), input, âm thanh, slow-motion |
+| `screens/useNightController.ts` | Bắt đầu / thắng / thua / thử lại / bố trí lại / lưu |
+| `screens/NightHud.tsx` | Joystick, phím, kỹ năng, popup |
+| `scene/combat.ts` | `InstancedMesh`, cảnh báo, hiệu ứng |
+
+Luồng: `dusk → night_ready → (beginNight) night → resolveNight → dawn` hoặc popup thắng màn (`applyVictory`) / thua.
+Thế trận đầu đêm được giữ nguyên trong controller; thử lại và bố trí lại dùng đúng bản đó (thiệt hại đêm thua bị hủy).
+`?capture=1`: `window.oakcrownQA.runner().qaStep(giây, hành động?)` để tua và đóng băng.
+
+Cân bằng nằm ở `ENEMY_STATS`, `waveScale`, `ROAR/RAIN/REPAIR`, `BUILDINGS`. `defensePower/threatPower` pha ngày chỉ là ước lượng.
 
 ## Prompt 4 — Nội dung
-30 `LevelDef`, 6 `BossDef`, 4 `HeroDef` (`skills[].rage`), `SYNERGIES` đã có id và số nền — cân bằng tại `catalog.ts`. Thẻ Cổ Ngữ, Endless, Săn Boss ngày: module mới trong `game/`, seed theo ngày bằng `mulberry32`.
+- **6 chương × 30 màn:** đợt quái sinh từ `waveFor(level, night)`; chỉnh `LevelDef` trong `catalog.ts`. `ENEMY_STATS` + `PACK_GAP` cho loài mới.
+- **5 Boss còn lại** (`night_dancer, smoke_monkey, frost_stag, black_crow, eclipse_beast`): hiện đều dùng tạm khung `iron_fang` (máu nhân theo `BOSSES`). Thêm `EnemyKind`, nhánh AI trong `updateEnemy`, mô hình trong `combat.ts`. `interrupt()` là điểm ngắt chiêu chung.
+- **3 Tướng** *Trầm Sơn / Miên Lạc / Ngân Dạ*: `createNight` đang dùng cứng `HEROES[0]`; cho nhận `heroId` (từ `save.selectedHero`), tách `swing/castRoar/castRain` thành bảng kỹ năng theo tướng, `createFox` → `createHero(id)`.
+- **Thẻ Cổ Ngữ Ánh Trăng:** hệ số chọn giữa các đêm, truyền vào `createNight` qua `NightSetup`.
+- **Đêm Vĩnh Hằng:** sinh `Wave` vô hạn (bỏ điều kiện thắng khi hết hàng đợi). **Săn Boss Trăng Máu:** seed theo ngày qua `createNight(…, seed)`.
+- Chưa lưu `BattleState` giữa các phiên: nên thêm trước khi có chế độ dài.
 
 ## Prompt 5 — Trau chuốt
 `audio/sound.ts` (thêm nhạc nền/SFX trận), `haptic()`, hạt/VFX trong `environment.ts`, Meta Cây Sồi dùng `save.seeds`. `?capture=1` hiện mới chỉ là cờ chỉ đọc; chế độ quay (ẩn UI) làm ở đây.

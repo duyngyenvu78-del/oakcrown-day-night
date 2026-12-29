@@ -99,6 +99,8 @@ export interface SaveData {
   settings: { sound: boolean; haptics: boolean; reducedMotion: boolean };
   seenStoryChapters?: number[];
   dayTutorialDone?: boolean;
+  /** số sao cao nhất theo số màn 1–30 */
+  levelStars?: Record<string, number>;
   /** Để dành cho v1.1; v1.0 không có UI. */
   lives?: number;
 }

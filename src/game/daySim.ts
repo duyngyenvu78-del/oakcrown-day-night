@@ -1,9 +1,10 @@
 // Lõi Pha Ban Ngày: TypeScript thuần, không DOM. Mọi hàm trả state mới, không sửa state cũ.
 import { BUILDINGS, ENEMIES, levelByOrdinal, SYNERGIES } from './catalog';
+import { PLOT_ANGLES } from './layout';
 import type { BossId, BuildingDef, BuildingId, CaveDir, EnemyId, LevelDef, ResourceId, SynergyId } from './types';
 
-/** Prompt 3 chèn 'night' giữa 'dusk'/'night_ready' và 'dawn' kế tiếp. */
-export type Phase = 'dawn' | 'day' | 'dusk' | 'night_ready';
+/** day → dusk → night_ready → night → dawn → day */
+export type Phase = 'dawn' | 'day' | 'dusk' | 'night_ready' | 'night';
 export const PLOT_COUNT = 8;
 export const RING_BUFF = 0.15;
 export const DEMOLISH_REFUND = 0.75;
@@ -11,8 +12,7 @@ export const MAX_COURAGE = 0.25;
 /** Cây Sồi cấp mỗi bình minh. */
 export const STIPEND = { gold: 40, wood: 20 } as const;
 
-/** Góc (độ, atan2(z, x)) của 8 bãi đất: 0–3 vòng trong, 4–7 vòng ngoài. */
-export const PLOT_ANGLES = [45, 135, 225, 315, 22.5, 112.5, 202.5, 292.5] as const;
+export { PLOT_ANGLES } from './layout';
 /** Cặp bãi đủ gần để hợp lực: 4 nan hoa trong–ngoài và 4 cạnh vòng trong. */
 export const ADJACENT: readonly [number, number][] = [[0, 4], [1, 5], [2, 6], [3, 7], [0, 1], [1, 2], [2, 3], [3, 0]];
 const DIR_ANGLE: Record<CaveDir, number> = { east: 0, south: 90, west: 180, north: 270 };
@@ -65,7 +65,7 @@ export interface BattleState {
   harvestEvents: HarvestEvent[];
 }
 
-export type BuildError = 'phase' | 'plot' | 'occupied' | 'empty' | 'locked' | 'gold' | 'wood' | 'max' | 'branch' | 'full_hp';
+export type BuildError = 'phase' | 'plot' | 'occupied' | 'empty' | 'locked' | 'gold' | 'wood' | 'max' | 'branch' | 'full_hp' | 'ruined';
 export type Result = { ok: true; state: BattleState } | { ok: false; state: BattleState; error: BuildError };
 
 export const buildingDef = (id: BuildingId): BuildingDef => BUILDINGS.find((b) => b.id === id)!;
@@ -155,6 +155,7 @@ export function upgradePlot(s: BattleState, plot: number, branch?: 'a' | 'b'): R
   const old = s.plots[plot];
   if (!old) return fail(s, 'empty');
   if (old.level === 3) return fail(s, 'max');
+  if (old.hp <= 0) return fail(s, 'ruined');
   if (old.level === 2 && !branch) return fail(s, 'branch');
   const next = { id: old.id, level: (old.level + 1) as 2 | 3, ...(old.level === 2 ? { branch } : {}) };
   const t = tierOf(next);
@@ -190,13 +191,23 @@ export function demolishPlot(s: BattleState, plot: number): Result {
   return { ok: true, state: { ...s, gold: s.gold + back.gold, wood: s.wood + back.wood, plots: withPlot(s, plot, null), lastUndoAction: undefined } };
 }
 
-/** Hook cho Prompt 3: sửa công trình hư hại, giá gỗ theo phần máu mất (tối đa nửa số gỗ đã bỏ). */
+/** Công trình đổ (hp 0) không sản xuất, không hợp lực cho tới khi được sửa. */
+export const isStanding = (p: Placed | null | undefined): p is Placed => !!p && p.hp > 0;
+
+/** Giá sửa bằng gỗ theo phần máu mất (tối đa nửa số gỗ đã bỏ); Xưởng Mộc Nhanh giảm 40%. */
+export function repairCost(s: BattleState, plot: number): number {
+  const p = s.plots[plot];
+  if (!p || p.hp >= p.maxHp) return 0;
+  const discount = s.plots.some((q) => isStanding(q) && q.id === 'lumber_mill' && q.branch === 'a') ? 0.6 : 1;
+  return Math.max(1, Math.ceil(((p.maxHp - p.hp) / p.maxHp) * Math.max(10, p.spentWood) * 0.5 * discount));
+}
+
 export function repairPlot(s: BattleState, plot: number): Result {
   if (!canAct(s)) return fail(s, 'phase');
   const p = s.plots[plot];
   if (!p) return fail(s, 'empty');
   if (p.hp >= p.maxHp) return fail(s, 'full_hp');
-  const cost = Math.max(1, Math.ceil(((p.maxHp - p.hp) / p.maxHp) * Math.max(10, p.spentWood) * 0.5));
+  const cost = repairCost(s, plot);
   if (s.wood < cost) return fail(s, 'wood');
   return { ok: true, state: { ...s, wood: s.wood - cost, plots: withPlot(s, plot, { ...p, hp: p.maxHp }), lastUndoAction: undefined } };
 }
@@ -222,7 +233,7 @@ export function computeSynergies(plots: BattleState['plots']): Synergies {
   for (const [a, b] of ADJACENT) {
     const pa = plots[a];
     const pb = plots[b];
-    if (!pa || !pb) continue;
+    if (!isStanding(pa) || !isStanding(pb)) continue;
     const ta = buildingDef(pa.id).tribe;
     const tb = buildingDef(pb.id).tribe;
     const def = ta === tb ? SYNERGIES.find((x) => x.id === 'kin')! : SYNERGIES.find((x) => x.tribes.length === 2 && x.tribes.includes(ta) && x.tribes.includes(tb))!;
@@ -233,12 +244,12 @@ export function computeSynergies(plots: BattleState['plots']): Synergies {
       defense[i] = Math.max(defense[i]!, def.defense);
     }
   }
-  const tribes = new Set(plots.flatMap((p) => (p ? [buildingDef(p.id).tribe] : [])));
+  const tribes = new Set(plots.flatMap((p) => (isStanding(p) ? [buildingDef(p.id).tribe] : [])));
   const alliance = tribes.size === 4;
   if (alliance) {
     const bonus = SYNERGIES.find((x) => x.id === 'oak_alliance')!;
     plots.forEach((p, i) => {
-      if (!p) return;
+      if (!isStanding(p)) return;
       economy[i]! += bonus.economy;
       defense[i]! += bonus.defense;
     });
@@ -254,7 +265,7 @@ export function harvestPreview(s: BattleState): HarvestEvent[] {
     { plot: -1, resource: 'wood', amount: STIPEND.wood },
   ];
   s.plots.forEach((p, i) => {
-    const resource = p && buildingDef(p.id).yields;
+    const resource = isStanding(p) && buildingDef(p.id).yields;
     if (p && resource) events.push({ plot: i, resource, amount: Math.round(plotStats(p, i).stat * (1 + syn.economy[i]!)) });
   });
   return events;
@@ -314,7 +325,8 @@ export interface Wave {
 
 export function waveFor(level: LevelDef, night: number): Wave {
   const dirs = level.caves.slice(0, Math.max(1, Math.ceil((level.caves.length * night) / level.nights)));
-  const kinds = level.enemies.slice(0, Math.min(level.enemies.length, night + Math.floor((level.index - 1) / 2)));
+  // từ Chương 2, loài mới của chương xuất hiện ngay đêm đầu
+  const kinds = level.enemies.slice(0, Math.min(level.enemies.length, night + Math.floor((level.index - 1) / 2) + (level.chapter > 1 ? 1 : 0)));
   const groups: WaveGroup[] = kinds.map((enemy, i) => ({
     enemy,
     dir: dirs[(i + night - 1) % dirs.length]!,
@@ -359,7 +371,7 @@ export function getWavePreview(s: BattleState, night = s.nightNumber): WavePrevi
   let antiAir = 0;
   const blockers = new Set<CaveDir>();
   s.plots.forEach((p, i) => {
-    if (!p) return;
+    if (!isStanding(p)) return;
     const value = power(p, i) * (1 + syn.defense[i]!);
     defense += value;
     if (p.id === 'owl_tower' || (p.id === 'rabbit_trap' && p.branch === 'a')) antiAir += value;
@@ -398,4 +410,45 @@ export function startNightCombat(s: BattleState): NightSetup | null {
     synergies: computeSynergies(s.plots),
     wave: waveFor(levelByOrdinal(s.levelNumber), s.nightNumber),
   };
+}
+
+/* ---------- đêm ---------- */
+export const beginNight = (s: BattleState): BattleState => (s.phase === 'night_ready' ? { ...s, phase: 'night', lastUndoAction: undefined } : s);
+
+/** Kết quả một đêm đã thắng, do nightSim trả về. */
+export interface NightOutcome {
+  /** máu còn lại của từng công trình (null nếu bãi trống) */
+  plotHp: (number | null)[];
+  /** Quả Mọng sau trận (đã cộng chiến lợi phẩm, trừ phần bị trộm / đã dùng vá) */
+  gold: number;
+  castleRatio: number;
+}
+
+export const PRESERVE_BONUS = 30;
+export const GLASSHOUSE_BONUS = 20;
+export const SAWMILL_HEAL = 0.4;
+
+export function dawnBonus(s: BattleState, outcome: NightOutcome): number {
+  const glass = outcome.plotHp.some((hp, i) => s.plots[i]?.id === 'berry_garden' && s.plots[i]?.branch === 'a' && hp !== null && hp >= s.plots[i]!.maxHp);
+  return (outcome.castleRatio >= 0.8 ? PRESERVE_BONUS : 0) + (glass ? GLASSHOUSE_BONUS : 0);
+}
+
+/** Ghi thiệt hại đêm vào thế trận (chưa sang bình minh). */
+export function applyNight(s: BattleState, outcome: NightOutcome): BattleState {
+  const sawmill = outcome.plotHp.some((hp, i) => hp !== null && hp > 0 && s.plots[i]?.id === 'lumber_mill' && s.plots[i]?.branch === 'a');
+  const plots = s.plots.map((p, i) => {
+    if (!p) return p;
+    let hp = Math.max(0, Math.min(p.maxHp, Math.round(outcome.plotHp[i] ?? p.hp)));
+    if (sawmill && hp > 0) hp = Math.min(p.maxHp, hp + Math.round(p.maxHp * SAWMILL_HEAL));
+    return { ...p, hp };
+  });
+  return { ...s, plots, gold: Math.max(0, Math.round(outcome.gold)) };
+}
+
+/** Thắng một đêm chưa phải đêm cuối: ghi thiệt hại, thu hoạch và sang bình minh. */
+export function resolveNight(s: BattleState, outcome: NightOutcome): BattleState {
+  if (s.phase !== 'night' || s.nightNumber >= s.totalNights) return s;
+  const bonus = dawnBonus(s, outcome);
+  const next = runDawnHarvest({ ...applyNight(s, outcome), phase: 'night_ready' });
+  return { ...next, gold: next.gold + bonus };
 }

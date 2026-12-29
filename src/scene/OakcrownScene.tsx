@@ -5,12 +5,14 @@ import { sampleAtmosphere } from '../game/timeCycle';
 import type { BiomeId, BuildingId, CaveDir } from '../game/types';
 import { useI18n } from '../i18n';
 import { BIOMES } from './biomes';
+import type { NightRunner } from '../screens/nightRunner';
+import { createCombat, type OffscreenMark } from './combat';
 import { createDayLayer, type DayVisual } from './dayLayer';
 import { buildEnvironment } from './environment';
 import { buildWorld, CAVE_DIRS, CAVE_DISTANCE, CAVE_VECTORS, COURT_RADIUS, PLOT_POSITIONS } from './meshes';
 import { createTextures } from './textures';
 
-export type SceneView = 'entry' | 'lobby' | 'stage' | 'day';
+export type SceneView = 'entry' | 'lobby' | 'stage' | 'day' | 'night';
 
 export interface SceneProps {
   view: SceneView;
@@ -25,6 +27,8 @@ export interface SceneProps {
   focusEl: HTMLElement | null;
   onPlot: (index: number) => void;
   day: DayVisual | null;
+  /** trận đang đánh; cảnh bước mô phỏng trong vòng lặp của mình */
+  night: NightRunner | null;
   /** xoay camera nhìn về một cửa hang (radar) */
   lookDir: { dir: CaveDir; seq: number } | null;
   /** toạ độ màn hình 8 bãi đất, báo mỗi khi camera đứng yên */
@@ -75,6 +79,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
   const world = buildWorld(tex);
   scene.add(world.root);
   const dayLayer = createDayLayer(world, tex);
+  const combat = createCombat(world, tex);
   const env = buildEnvironment(scene, tex, Math.min(window.innerWidth, window.innerHeight) < 600 ? 1024 : 2048);
 
   let props = initial;
@@ -120,7 +125,19 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
   const stageAz = (portrait: boolean) => (portrait ? (props.view === 'day' ? 0.74 : 0.66) : 0.36);
   const onBoard = () => props.view === 'stage' || props.view === 'day';
 
+  const follow = { x: 0, z: 3 };
+  const NIGHT_AZ = 0.36;
+  const nightPose = (): Pose => {
+    const portrait = height > width;
+    const el = portrait ? 1.0 : 0.9;
+    const tanHalf = Math.tan((FOV * Math.PI) / 360);
+    // đủ thấy ±11 đơn vị theo cạnh ngắn
+    const dist = Math.max((portrait ? 9.8 : 13) / (tanHalf * camera.aspect), (portrait ? 13 : 12) / tanHalf);
+    return { az: NIGHT_AZ, el, dist: Math.min(dist, 82), tx: follow.x, ty: 0.6, tz: follow.z, ox: 0, oy: portrait ? height * 0.02 : -height * 0.07 };
+  };
+
   const goal = (): Pose => {
+    if (props.view === 'night') return nightPose();
     const portrait = isPortrait();
     let az: number;
     let el: number;
@@ -198,6 +215,20 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
   };
 
+  const MARK_ICON = { boar: '🐗', smoke_marten: '🦨', iron_fang: '👑' } as const;
+  const offscreen = (fight: NightRunner): OffscreenMark[] => {
+    const out: OffscreenMark[] = [];
+    for (const e of fight.state.enemies) {
+      if (!e.alive || !e.revealed || !(e.kind === 'boar' || e.kind === 'smoke_marten' || e.kind === 'iron_fang') || out.length >= 4) continue;
+      const p = screenOf(e.x, 1, e.z);
+      if (p.x > 0 && p.x < width && p.y > 60 && p.y < height - 40) continue;
+      const x = Math.max(26, Math.min(width - 26, p.x));
+      const y = Math.max(96, Math.min(height - 200, p.y));
+      out.push({ x, y, angle: Math.atan2(p.y - y, p.x - x), icon: MARK_ICON[e.kind] });
+    }
+    return out;
+  };
+
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     const real = Math.min(0.5, Math.max(0, (now - last) / 1000));
@@ -207,14 +238,28 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     time += dt;
     if (props.view === 'entry' && motion) orbit += dt * 0.055;
 
+    const fight = props.view === 'night' ? props.night : null;
+    let fxDt = 0;
+    if (fight) {
+      const step = fight.frame(real, NIGHT_AZ);
+      fxDt = step.dt;
+      for (const e of step.events) combat.event(e, fight.state);
+      const hero = fight.state.hero;
+      const k = Math.min(1, real * 5);
+      follow.x += (hero.x * 0.88 - follow.x) * k;
+      follow.z += (hero.z * 0.88 - follow.z) * k;
+    }
+    // thắng đêm: rạng đông bừng lên trong slow-motion
+    const todGoal = fight && fight.state.result === 'won' ? 1 : props.tod;
+
     if (introAt < INTRO_SECONDS) {
       introAt += real;
       const f = Math.min(1, introAt / INTRO_SECONDS);
       tod = INTRO_FROM + (props.tod - INTRO_FROM) * f * f * (3 - 2 * f);
     } else {
       // vòng ngày khép kín: từ rạng đông sang bình minh thì không tua ngược qua đêm
-      if (tod - props.tod > 0.6) tod = 0;
-      tod += (props.tod - tod) * (motion ? Math.min(1, real * 6) : 1);
+      if (tod - todGoal > 0.6) tod = 0;
+      tod += (todGoal - tod) * (motion ? Math.min(1, real * (fight ? 2.5 : 6)) : 1);
     }
 
     const target = goal();
@@ -224,7 +269,8 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     } else pose = target;
 
     const c = Math.cos(pose.el);
-    const shake = motion ? dayLayer.shake() : 0;
+    const rumble = combat.shake(real);
+    const shake = motion ? dayLayer.shake() + (fight ? rumble : 0) : 0;
     camera.position.set(pose.tx + Math.sin(pose.az) * c * pose.dist, pose.ty + Math.sin(pose.el) * pose.dist, pose.tz + Math.cos(pose.az) * c * pose.dist);
     camera.lookAt(pose.tx + Math.sin(time * 61) * shake, pose.ty + Math.sin(time * 47) * shake, pose.tz);
     camera.setViewOffset(width, height, pose.ox, pose.oy, width, height);
@@ -232,16 +278,22 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
 
     const atmosphere = sampleAtmosphere(tod);
     renderer.toneMappingExposure = env.update(atmosphere, time, real, pose.dist, motion);
-    const wantFade = props.view === 'day' ? 0.3 : onBoard() ? 0.34 : 1;
+    const wantFade = props.view === 'night' ? 0.2 : props.view === 'day' ? 0.3 : onBoard() ? 0.34 : 1;
     fade += (wantFade - fade) * (motion ? Math.min(1, real * 7) : 1);
-    trunkFade += ((props.view === 'day' ? 0.42 : 1) - trunkFade) * (motion ? Math.min(1, real * 7) : 1);
+    trunkFade += ((props.view === 'day' ? 0.42 : props.view === 'night' ? 0.34 : 1) - trunkFade) * (motion ? Math.min(1, real * 7) : 1);
     world.castle.setFade(fade, trunkFade);
-    world.update(time, real, atmosphere.torch, atmosphere.wolfEyes, motion);
+    // đang đánh thì sói trang trí trong hang/rặng cây nhường chỗ cho quái thật
+    world.update(time, real, atmosphere.torch, fight ? 0 : atmosphere.wolfEyes, motion);
+    if (fight) {
+      dayLayer.setFallen(fight.state.structures.filter((t) => t.hp <= 0).map((t) => t.plot));
+      combat.update(fight.state, time, fxDt, camera);
+    } else dayLayer.setFallen([]);
     dayLayer.update(time, real, motion);
     renderer.render(scene, camera);
+    if (fight) fight.marks = offscreen(fight);
 
     // trạng thái cho QA tự động
-    const settled = progress >= 1 && introAt >= INTRO_SECONDS && Math.abs(tod - props.tod) < 0.005;
+    const settled = progress >= 1 && introAt >= INTRO_SECONDS && Math.abs(tod - todGoal) < 0.005;
     settledFrames = settled ? settledFrames + 1 : 0;
     canvas.dataset.settled = String(settledFrames > 2);
     if (settledFrames === 3) {
@@ -336,7 +388,13 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       env.setBiome(BIOMES[next.biome], first);
     }
     if (first || prev.activeCaves !== next.activeCaves) world.setActiveCaves(next.activeCaves);
-    if (next.view === 'day' && next.day) {
+    if (next.view !== 'night' && prev.view === 'night') combat.setActive(false);
+    if (next.view === 'night' && prev.night !== next.night) {
+      combat.setActive(false);
+      follow.x = 0;
+      follow.z = 4;
+    }
+    if ((next.view === 'day' || next.view === 'night') && next.day) {
       if (first || prev.day !== next.day) {
         const day = next.day;
         if (prev.view === 'stage') world.setPlot(null, next.blueprint);
@@ -346,7 +404,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
         world.faceFox(day.selected === null ? null : PLOT_POSITIONS[day.selected]!);
       }
     } else {
-      if (first || prev.view === 'day') {
+      if (first || prev.view === 'day' || prev.view === 'night') {
         dayLayer.set(null);
         world.setAlerts(null);
         world.faceFox(null);
@@ -406,6 +464,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
         for (const mat of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) mat.dispose();
         if (m.isInstancedMesh) m.dispose?.();
       });
+      combat.dispose();
       tex.dispose();
       renderer.dispose();
     },
@@ -436,7 +495,7 @@ export function OakcrownScene(props: SceneProps) {
 
   useEffect(
     () => controller.current?.update(props),
-    [props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout],
+    [props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout, props.night],
   );
 
   return (

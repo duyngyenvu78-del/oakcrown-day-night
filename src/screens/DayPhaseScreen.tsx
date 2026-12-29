@@ -4,7 +4,7 @@ import { courageRate, DIRS } from '../game/daySim';
 import { useI18n } from '../i18n';
 import { AnimatedNumber } from '../ui/AnimatedNumber';
 import { BuildSheet } from '../ui/BuildSheet';
-import { NightReadyCard, RadarPanel, SynergyPanel } from '../ui/DayPanels';
+import { RadarPanel, SynergyPanel } from '../ui/DayPanels';
 import { UpgradeSheet } from '../ui/UpgradeSheet';
 import type { DayController } from './useDayController';
 
@@ -23,12 +23,11 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
   const links = day.synergies!.links.length + (day.synergies!.alliance ? 1 : 0);
   const alerted = DIRS.filter((d) => wave.boss?.dir === d || wave.groups.some((g) => g.dir === d));
   const nextDir = alerted[((day.look ? alerted.indexOf(day.look.dir) : -1) + 1) % alerted.length];
-  const icon = battle.phase === 'day' || battle.phase === 'dawn' ? '☀️' : battle.phase === 'dusk' ? '🌅' : '🌙';
+  const icon = building ? '☀️' : '🌅';
   const title = m.day.stageNight.replace('{n}', String(battle.levelNumber)).replace('{a}', String(battle.nightNumber)).replace('{b}', String(battle.totalNights));
   const level = levelByOrdinal(battle.levelNumber);
   const sheet =
-    battle.phase === 'night_ready' ? <NightReadyCard day={day} onReplay={() => day.start(battle.levelNumber)} />
-    : !building ? null
+    !building ? null
     : day.panel === 'radar' ? <RadarPanel day={day} />
     : day.panel === 'synergy' ? <SynergyPanel day={day} />
     : day.selected === null ? null
@@ -61,7 +60,12 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
       </header>
 
       <div className="stage-area day__view" ref={focusRef}>
-        {battle.phase === 'dawn' && <p className="banner">🌄 {m.day.dawnHarvest}</p>}
+        {battle.phase === 'dawn' && (
+          <p className="banner">
+            🌄 {m.day.dawnHarvest}
+            {day.bonus > 0 && <small>{m.night.preserved.replace('{n}', `🍓 ${day.bonus}`)}</small>}
+          </p>
+        )}
         {battle.phase === 'dusk' && <p className="hint">{t('skipHint')}</p>}
       </div>
 
@@ -95,7 +99,7 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
           <span>{day.step === 1 ? m.day.hintGarden : m.day.hintDefense}</span>
         </div>
       )}
-      {day.step !== null && !sheet && (
+      {day.step !== null && !sheet && building && (
         <button className="btn coach__skip" onClick={day.finishTutorial} data-qa="coach-skip">{m.day.skip}</button>
       )}
     </div>

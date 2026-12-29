@@ -26,6 +26,7 @@ export function useDayController({ active, paused, initial, save, update }: Opti
   const [dusk, setDusk] = useState(0);
   const [shortage, setShortage] = useState<{ what: 'gold' | 'wood'; seq: number } | null>(null);
   const [harvest, setHarvest] = useState<DayVisual['harvest']>({ seq: 0, events: [] });
+  const [bonus, setBonus] = useState(0);
   const [look, setLook] = useState<{ dir: CaveDir; seq: number } | null>(null);
   const [layout, setLayout] = useState<{ x: number; y: number }[]>([]);
   const battleRef = useRef(battle);
@@ -127,6 +128,7 @@ export function useDayController({ active, paused, initial, save, update }: Opti
         buffed: selected !== null && target !== null && sim.ringBuff(target, selected) > 0,
         links: synergies?.links ?? [],
         alerts,
+        night: phase === 'night',
         hint: hintPlot,
         harvest,
         dusk: phase === 'dusk' || phase === 'night_ready',
@@ -142,7 +144,7 @@ export function useDayController({ active, paused, initial, save, update }: Opti
         ? 0.24 + 0.18 * (battle.dayElapsed / battle.daySoftDuration)
         : battle.phase === 'dusk'
           ? 0.44 + 0.25 * dusk
-          : 0.69;
+          : 0.73;
 
   return {
     battle,
@@ -160,6 +162,23 @@ export function useDayController({ active, paused, initial, save, update }: Opti
     setLayout,
     start,
     finishTutorial,
+    replace(next: sim.BattleState) {
+      setBattle(next);
+      setSelected(null);
+      setPanel(null);
+    },
+    resolve(night: sim.BattleState, outcome: sim.NightOutcome) {
+      const next = sim.resolveNight(night, outcome);
+      setBattle(next);
+      setHarvest((h) => ({ seq: h.seq + 1, events: next.harvestEvents }));
+      setBonus(sim.dawnBonus(night, outcome));
+      sfx.coins();
+      sfx.morningBirds();
+    },
+    bonus,
+    repair() {
+      if (battle && selected !== null) apply(sim.repairPlot(battle, selected), sfx.stake);
+    },
     grant(gold: number, wood: number) {
       setBattle((b) => b && { ...b, gold: b.gold + gold, wood: b.wood + wood });
     },
@@ -208,15 +227,6 @@ export function useDayController({ active, paused, initial, save, update }: Opti
     },
     reopen() {
       setBattle((b) => b && sim.reopenDay(b));
-    },
-    nextDawn() {
-      if (!battle) return;
-      const next = sim.runDawnHarvest(battle);
-      if (next === battle) return;
-      setBattle(next);
-      setHarvest((h) => ({ seq: h.seq + 1, events: next.harvestEvents }));
-      sfx.coins();
-      sfx.morningBirds();
     },
   };
 }

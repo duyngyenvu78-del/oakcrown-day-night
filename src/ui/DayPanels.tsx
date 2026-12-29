@@ -12,6 +12,7 @@ export function RadarPanel({ day }: { day: DayController }) {
     <section className="sheet sheet--day" data-qa="radar-panel">
       <SheetHead title={m.day.radar} onClose={day.closeSheet} />
       <div className="sheet__body">
+        <DefenseReport day={day} />
         {DIRS.map((dir) => {
           const groups = wave.groups.filter((g) => g.dir === dir);
           const boss = wave.boss?.dir === dir;
@@ -75,46 +76,31 @@ export function warningText(w: Warning, m: Messages): string {
   }
 }
 
-export function NightReadyCard({ day, onReplay }: { day: DayController; onReplay: () => void }) {
+/** Phòng thủ so với mối đe dọa đêm nay, kèm cảnh báo cụ thể. */
+function DefenseReport({ day }: { day: DayController }) {
   const { m } = useI18n();
-  const battle = day.battle!;
   const wave = day.wave!;
   const max = Math.max(wave.threatPower, wave.defensePower, 1);
-  const last = battle.nightNumber >= battle.totalNights;
   const bar = (label: string, value: number, kind: string) => (
     <div className={`meter meter--${kind}`}>
       <span>{label}</span>
       <i><em style={{ width: `${(value / max) * 100}%` }} /></i>
-      <b>{value}</b>
+      <b>{Math.round(value)}</b>
     </div>
   );
-  const bad = wave.warnings.filter((w) => w.kind !== 'ready');
   // "đủ lực" chỉ nói khi tổng phòng thủ cũng đủ
-  const shown = wave.defensePower >= wave.threatPower ? wave.warnings : bad;
+  const shown = wave.defensePower >= wave.threatPower ? wave.warnings : wave.warnings.filter((w) => w.kind !== 'ready');
   return (
-    <section className="sheet sheet--day night" data-qa="night-card">
-      <header className="sheet__head">
-        <strong>🌙 {m.day.nightReady.replace('{n}', String(battle.nightNumber))}</strong>
-        {last && <small>{m.day.lastNight}</small>}
-      </header>
-      <div className="sheet__body">
-        {bar(m.day.defense, wave.defensePower, 'def')}
-        {bar(m.day.threat, wave.threatPower, 'threat')}
-        <ul className="warnings">
-          {shown.map((w, i) => (
-            <li key={i} className={w.kind === 'ready' ? 'ok' : ''}>
-              {w.kind === 'ready' ? '✅' : '⚠️'} {warningText(w, m)}
-            </li>
-          ))}
-        </ul>
-        {!last && battle.courageBonusGold > 0 && <p className="facts__buff">{m.day.courageGain.replace('{n}', `🍓 ${battle.courageBonusGold}`)}</p>}
-      </div>
-      <div className="sheet__actions">
-        <button className="btn sheet__demolish" onClick={day.reopen} data-qa="rearrange">{m.day.rearrange}</button>
-        <button className="btn btn--primary sheet__go" onClick={last ? onReplay : day.nextDawn} data-qa="next-dawn">
-          {last ? m.day.replay : m.day.nextDawn}
-        </button>
-      </div>
-    </section>
+    <>
+      {bar(m.day.defense, wave.defensePower, 'def')}
+      {bar(m.day.threat, wave.threatPower, 'threat')}
+      <ul className="warnings">
+        {shown.map((w, i) => (
+          <li key={i} className={w.kind === 'ready' ? 'ok' : ''}>
+            {w.kind === 'ready' ? '✅' : '⚠️'} {warningText(w, m)}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

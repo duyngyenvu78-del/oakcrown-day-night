@@ -4,6 +4,7 @@ import {
   Object3D, Points, PointsMaterial, QuadraticBezierCurve3, RingGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TubeGeometry, Vector3,
 } from 'three';
 import type { HarvestEvent, Placed, SynergyLink } from '../game/daySim';
+import { RANGE } from '../game/layout';
 import type { BuildingId, CaveDir } from '../game/types';
 import { createBuildingModel, type BuildingModel } from './buildings';
 import { glowSprite } from './kit';
@@ -20,15 +21,14 @@ export interface DayVisual {
   links: readonly SynergyLink[];
   /** cửa hang có cảnh báo -> biểu tượng quái */
   alerts: Partial<Record<CaveDir, string[]>>;
+  /** đang đánh đêm: ẩn huy hiệu cảnh báo và đường hợp lực */
+  night: boolean;
   /** bãi được hướng dẫn chỉ vào */
   hint: number | null;
   harvest: { seq: number; events: readonly HarvestEvent[] };
   dusk: boolean;
 }
 
-export const RANGE: Record<BuildingId, number> = {
-  berry_garden: 1.7, lumber_mill: 1.7, thorn_fence: 2.3, owl_tower: 6.2, bear_barracks: 3.4, rune_shrine: 5, rabbit_trap: 2,
-};
 const PLOT_TOP = COURT_TOP + 0.12;
 const BOUNCE = 0.28;
 /** phóng công trình cho dễ nhận dáng ở góc nhìn chiến thuật xa */
@@ -224,10 +224,13 @@ export function createDayLayer(world: World, tex: Textures) {
   let duskAge = -1;
 
   let visual: DayVisual | null = null;
+  const ruined = PLOT_POSITIONS.map(() => false);
+  let fallen: readonly number[] = [];
 
   const setSlot = (i: number, placed: Placed | null, animate: boolean) => {
     const slot = slots[i]!;
     const key = placed ? `${placed.id}/${placed.level}/${placed.branch ?? ''}` : '';
+    ruined[i] = !!placed && placed.hp <= 0;
     if (slot.key === key) return;
     slot.key = key;
     if (slot.model) dropTree(slot.model.group);
@@ -249,8 +252,8 @@ export function createDayLayer(world: World, tex: Textures) {
       visual = next;
       root.visible = !!next;
       PLOT_POSITIONS.forEach((_, i) => setSlot(i, next?.plots[i] ?? null, !!next && !first));
-      setLinks(next?.links ?? []);
-      setAlerts(next?.alerts ?? {});
+      setLinks(next && !next.night ? next.links : []);
+      setAlerts(next && !next.night ? next.alerts : {});
       duskAge = next?.dusk ? Math.max(0, duskAge) : -1;
 
       const selected = next?.selected ?? null;
@@ -310,7 +313,10 @@ export function createDayLayer(world: World, tex: Textures) {
         // nén rồi giãn đàn hồi, gốc đặt ở đáy nên luôn chạm đất
         const sy = f >= 1 ? 1 : f < 0.45 ? 0.5 + (f / 0.45) * 0.72 : f < 0.75 ? 1.22 - ((f - 0.45) / 0.3) * 0.3 : 0.92 + ((f - 0.75) / 0.25) * 0.08;
         const sxz = 1 + (1 - sy) * 0.45;
-        s.model.group.scale.set(sxz * SCALE, sy * SCALE, sxz * SCALE);
+        const down = ruined[i] || fallen.includes(i);
+        // công trình đổ: còn lại nền móng xiêu vẹo
+        s.model.group.scale.set(sxz * SCALE, sy * SCALE * (down ? 0.28 : 1), sxz * SCALE);
+        s.model.group.rotation.z = down ? 0.12 : 0;
       });
       ghostMat.opacity = 0.48 + Math.sin(t * 4) * 0.12;
       ghost?.model.update(t);
@@ -356,6 +362,10 @@ export function createDayLayer(world: World, tex: Textures) {
         }
         birds.instanceMatrix.needsUpdate = true;
       }
+    },
+    /** công trình vừa đổ trong trận (chưa ghi vào thế trận) */
+    setFallen(plots: readonly number[]) {
+      fallen = plots;
     },
     /** độ rung camera theo tiếng tù và */
     shake: () => (duskAge >= 0 && duskAge < 0.9 ? (1 - duskAge / 0.9) * 0.22 : 0),

@@ -363,6 +363,273 @@ await test('storage: trường mới của Prompt 2, save Prompt 1 vẫn đọc 
   for (const q of ['?day=1', '?day=1&chapter=3', '?night=3']) assert.equal(storage.writeSave(s, q, memory()), false, q);
 });
 
+const night = await load('/src/game/night/nightSim.ts');
+const { SpatialGrid } = await load('/src/game/night/grid.ts');
+const { demoBattle } = await load('/src/game/night/demo.ts');
+const ready = (b) => sim.finishDusk(sim.callNightEarly(b));
+const fight = (b, seed = 1) => night.createNight(sim.startNightCombat(ready(b)), b.gold, seed);
+const withPlots = (list, level = 1, n = 1) =>
+  list.reduce((s, [plot, id, tier = 1, branch]) => {
+    s = ok(sim.buildOnPlot(s, plot, id));
+    for (let lv = 2; lv <= tier; lv++) s = ok(sim.upgradePlot(s, plot, lv === 3 ? branch : undefined));
+    return s;
+  }, rich(level, n));
+const run = (s, seconds, input = night.idleInput(), each) => {
+  const events = [];
+  for (let t = 0; t < seconds && s.result === 'running'; t += night.STEP) {
+    each?.(s, input);
+    night.stepNightCombat(s, night.STEP, input);
+    events.push(...s.events.splice(0));
+  }
+  return events;
+};
+/** thả riêng một quái để kiểm hành vi */
+const only = (s, kind, x, z, dir = 'north') => {
+  const proto = s.enemies[0];
+  const stats = night.ENEMY_STATS[kind];
+  s.enemies = [{ ...proto, id: 0, kind, x, z, dir, hp: stats.hp, maxHp: stats.hp, alive: true, spawnAt: -1, flank: false, revealed: kind !== 'smoke_marten', special: 0, state: 'walk' }];
+  s.hero.x = 12;
+  s.hero.z = 9;
+  return s.enemies[0];
+};
+
+await test('nightSim: Spatial Grid trả đúng lân cận, dùng lại được', () => {
+  const g = new SpatialGrid(3, 24);
+  const pts = Array.from({ length: 200 }, (_, i) => [((i * 37) % 41) - 20, ((i * 23) % 39) - 19]);
+  for (let round = 0; round < 2; round++) {
+    g.clear();
+    pts.forEach(([x, z], i) => g.insert(i, x, z));
+    const found = new Set();
+    g.query(2, -3, 5, (id) => found.add(id));
+    pts.forEach(([x, z], i) => Math.hypot(x - 2, z + 3) <= 5 && assert.ok(found.has(i), `sót ${i}`));
+    assert.ok(found.size < pts.length);
+  }
+});
+await test('nightSim: di chuyển, trượt quanh thân cây, giữ trong đấu trường, kẹp dt', () => {
+  const s = fight(rich(1));
+  const input = { ...night.idleInput(), mz: -1 };
+  run(s, 3, input);
+  assert.ok(Math.hypot(s.hero.x, s.hero.z) >= night.TRUNK_RADIUS + night.HERO_RADIUS - 1e-6, 'xuyên thân cây');
+  s.hero.x = 0.5;
+  run(s, 2, input);
+  assert.ok(s.hero.z < 0, 'phải trượt vòng qua được thân cây, không kẹt');
+  run(s, 8, { ...night.idleInput(), mx: 1 });
+  assert.ok(Math.hypot(s.hero.x, s.hero.z) <= night.ARENA_RADIUS + 1e-6);
+  const t = s.time;
+  night.stepNightCombat(s, 5, night.idleInput());
+  assert.ok(s.time - t <= night.MAX_DT + 1e-9);
+});
+await test('nightSim: dash bất tử ~0.25s, hồi 2.2s', () => {
+  const s = fight(rich(1));
+  run(s, 0.02, { ...night.idleInput(), dash: true, mx: 1 });
+  assert.ok(s.hero.dashTime > 0 && s.hero.dashTime <= night.DASH_TIME);
+  assert.ok(s.hero.dashCooldown > 2);
+  const e = only(s, 'boar', s.hero.x, s.hero.z - 3);
+  e.state = 'charge';
+  e.timer = 1;
+  e.tx = s.hero.x;
+  e.tz = s.hero.z + 3;
+  e.x = s.hero.x;
+  e.z = s.hero.z - 0.5;
+  const hp = s.hero.hp;
+  s.hero.dashTime = 0.25;
+  s.hero.dashX = s.hero.dashZ = 0;
+  run(s, 0.1);
+  assert.equal(s.hero.hp, hp);
+});
+await test('nightSim: Dơi bay vượt Hàng Rào Gai, Sói bị rào giữ lại', () => {
+  for (const [kind, passes] of [['bat', true], ['shadow_wolf', false]]) {
+    const s = fight(withPlots([[7, 'thorn_fence', 3, 'a']]));
+    only(s, kind, 0, -14);
+    const before = s.castleHp;
+    run(s, 14);
+    assert.equal(s.castleHp < before, passes, `${kind} castle ${s.castleHp}`);
+    if (!passes) assert.ok(s.structures[0].hp < s.structures[0].maxHp);
+    else assert.equal(s.structures[0].hp, s.structures[0].maxHp);
+  }
+});
+await test('nightSim: Heo Rừng gồng húc bị Tiếng Gầm Choáng ngắt', () => {
+  const s = fight(rich(1));
+  const e = only(s, 'boar', 0, -10);
+  run(s, 0.1);
+  assert.equal(e.state, 'windup');
+  s.hero.x = 0;
+  s.hero.z = -6;
+  const castle = s.castleHp;
+  assert.ok(night.castRoar(s));
+  assert.equal(e.state, 'walk');
+  assert.ok(e.stun > 2);
+  run(s, 2);
+  assert.equal(s.castleHp, castle);
+  assert.ok(s.hero.roarCooldown > 0);
+});
+await test('nightSim: Pháo Đài Thiết Giáp chặn đứng đà húc', () => {
+  const s = fight(withPlots([[7, 'bear_barracks', 3, 'a']]));
+  const e = only(s, 'boar', 0, -13);
+  const g = s.guards[0];
+  e.state = 'charge';
+  e.timer = 1.8;
+  e.tx = g.x;
+  e.tz = 0;
+  e.x = g.x;
+  e.z = g.z - 2;
+  run(s, 0.4);
+  assert.equal(e.state, 'walk');
+  assert.ok(e.stun > 0);
+  assert.equal(s.castleHp, s.castleMax);
+});
+await test('nightSim: Chồn Khói tàng hình, bị Đài Đuốc rọi lộ, hạ thì rơi lại đủ vàng', () => {
+  const dark = fight(rich(6));
+  const hidden = only(dark, 'smoke_marten', 0, -11);
+  hidden.state = 'walk';
+  run(dark, 0.05);
+  assert.equal(hidden.revealed, false);
+  const s = fight(withPlots([[7, 'owl_tower', 3, 'a']], 6));
+  const e = only(s, 'smoke_marten', 0, -11);
+  run(s, 0.05);
+  assert.equal(e.revealed, true);
+  const t = fight(withPlots([[0, 'berry_garden']], 6));
+  const thief = only(t, 'smoke_marten', 5.2, 4.4, 'east');
+  t.gold = 100;
+  run(t, 0.1);
+  assert.equal(thief.state, 'flee');
+  assert.equal(t.gold, 75);
+  night.castRain(t, 0, 0);
+  thief.revealed = true;
+  thief.hp = 1;
+  t.rains[0].x = thief.x;
+  t.rains[0].z = thief.z;
+  run(t, 0.4);
+  assert.equal(thief.alive, false);
+  assert.ok(t.gold >= 100, `vàng ${t.gold}`);
+});
+await test('nightSim: Rào Gai Độc phản sát thương, Luống Dược Thảo hồi máu, Vũng Nhựa làm chậm', () => {
+  const s = fight(withPlots([[7, 'thorn_fence', 3, 'b']]));
+  const e = only(s, 'shadow_wolf', 2.6, -8.6);
+  e.hp = 500;
+  run(s, 4);
+  assert.ok(e.hp < 480, `hp ${e.hp}`);
+  const h = fight(withPlots([[0, 'berry_garden', 3, 'b']]));
+  only(h, 'shadow_wolf', 0, -15);
+  h.hero.x = 3;
+  h.hero.z = 6;
+  h.hero.hp = 100;
+  run(h, 3, night.idleInput(), (state) => (state.enemies[0].root = 1));
+  assert.ok(h.hero.hp > 130, `hp ${h.hero.hp}`);
+  const r = fight(withPlots([[3, 'lumber_mill', 3, 'b']]));
+  const pool = r.structures[0];
+  const w = only(r, 'shadow_wolf', pool.zoneX, pool.zoneZ);
+  run(r, 0.5);
+  assert.ok(w.hp < w.maxHp);
+});
+await test('nightSim: tướng gục thì hồi sức 8s, không thua khi Cây Sồi còn máu', () => {
+  const s = fight(rich(1));
+  const e = only(s, 'shadow_wolf', 0, -15);
+  s.hero.hp = 1;
+  e.x = s.hero.x;
+  e.z = s.hero.z + 1;
+  run(s, 1.5, night.idleInput(), () => (e.hp = e.maxHp));
+  assert.ok(s.hero.down > 6 && s.hero.down <= night.DOWN_TIME);
+  assert.equal(s.result, 'running');
+  e.root = 99;
+  e.x = 0;
+  e.z = -15;
+  run(s, 8.5, night.idleInput(), () => (e.root = 1));
+  assert.equal(s.hero.down, 0);
+  assert.equal(s.hero.hp, s.hero.maxHp);
+});
+await test('nightSim: Vá nhanh tốn Quả Mọng, hồi Cây Sồi, có hồi chiêu', () => {
+  const s = fight(rich(1));
+  s.gold = 40;
+  s.castleHp = 100;
+  assert.ok(night.quickRepair(s));
+  assert.ok(s.castleHp > 100 && s.gold === 25);
+  assert.equal(night.quickRepair(s), false);
+});
+await test('nightSim: Màn 1 đội hình cơ bản thắng thật (tướng đứng yên), không phòng thủ thì thua', () => {
+  const basic = [[7, 'thorn_fence'], [3, 'owl_tower'], [0, 'berry_garden']].reduce((s, [p, id]) => ok(sim.buildOnPlot(s, p, id)), sim.createBattle(1));
+  for (let seed = 1; seed <= 5; seed++) {
+    const win = fight(basic, seed);
+    run(win, 200);
+    assert.equal(win.result, 'won', `seed ${seed}`);
+    assert.ok(win.castleHp > 0);
+    const lose = fight(sim.createBattle(1), seed);
+    run(lose, 200);
+    assert.equal(lose.result, 'lost', `seed ${seed}`);
+    assert.ok(night.remainingEnemies(lose) > 0);
+  }
+});
+await test('nightSim: Boss Nanh Sắt Màn 5 xuất hiện đêm cuối, gầm khi gồng thì hở điểm yếu', () => {
+  const b = demoBattle(5, catalog.LEVELS[4].nights);
+  const s = fight(b);
+  assert.equal(s.boss.kind, 'iron_fang');
+  const boss = only(s, 'iron_fang', 0, -10);
+  s.boss = boss;
+  run(s, 0.1);
+  assert.ok(boss.state === 'windup' || boss.state === 'stomp');
+  s.hero.x = 0;
+  s.hero.z = -6;
+  night.castRoar(s);
+  assert.ok(boss.exposed > 0);
+  assert.equal(boss.state, 'walk');
+  const bot = fight(b);
+  run(bot, 200, night.idleInput(), (state, input) => {
+    const h = state.hero;
+    let best = null;
+    let d = Infinity;
+    for (const e of state.enemies) if (e.alive && e.revealed && Math.hypot(e.x - h.x, e.z - h.z) < d) [best, d] = [e, Math.hypot(e.x - h.x, e.z - h.z)];
+    input.mx = best && d > 1.6 ? (best.x - h.x) / d : 0;
+    input.mz = best && d > 1.6 ? (best.z - h.z) / d : 0;
+    input.roar = best?.state === 'windup' && d < 5.5;
+    input.rain = state.enemies.filter((e) => e.alive).length >= 4;
+  });
+  assert.equal(bot.result, 'won');
+});
+await test('nightSim: đợt quái scale đủ 30 màn, mọi đêm đều kết thúc', () => {
+  for (let no = 1; no <= 30; no++) {
+    const level = catalog.LEVELS[no - 1];
+    const s = fight(demoBattle(no, level.nights));
+    assert.ok(s.enemies.length > 0 && s.enemies.every((e) => e.maxHp > 0));
+    run(s, 300);
+    assert.notEqual(s.result, 'running', `màn ${no} kẹt`);
+  }
+});
+await test('đêm → bình minh: thưởng bảo toàn, công trình đổ không sản xuất, sửa rẻ', () => {
+  const b = sim.beginNight(ready(withPlots([[0, 'berry_garden'], [6, 'lumber_mill']])));
+  assert.equal(b.phase, 'night');
+  const hp = [0, null, null, null, null, null, b.plots[6].maxHp, null];
+  const next = sim.resolveNight(b, { plotHp: hp, gold: 50, castleRatio: 0.9 });
+  assert.equal(next.phase, 'dawn');
+  assert.equal(next.nightNumber, 2);
+  assert.equal(next.gold, 50 + sim.STIPEND.gold + sim.PRESERVE_BONUS + b.courageBonusGold);
+  assert.equal(next.plots[0].hp, 0);
+  const day = sim.startDay(next);
+  assert.equal(sim.upgradePlot(day, 0).error, 'ruined');
+  assert.ok(sim.repairCost(day, 0) <= 10);
+  assert.ok(ok(sim.repairPlot(day, 0)).plots[0].hp > 0);
+});
+await test('thắng màn: lưu sao, Vương Miện, Hạt Sáng, mở màn kế; chơi lại chỉ nhận phần tăng thêm', () => {
+  const first = storage.applyVictory(storage.defaultSave(), 1, 2);
+  assert.deepEqual([first.save.unlockedLevel, first.save.levelStars['1'], first.save.seeds, first.save.crowns], [2, 2, 5, 120 + 42 + 40]);
+  const again = storage.applyVictory(first.save, 1, 1);
+  assert.deepEqual([again.reward.crowns, again.reward.seeds, again.save.levelStars['1']], [0, 0, 2]);
+  const better = storage.applyVictory(first.save, 1, 3);
+  assert.deepEqual([better.reward.crowns, better.reward.seeds], [20, 1]);
+  assert.equal(storage.applyVictory({ ...storage.defaultSave(), unlockedLevel: 30 }, 30, 3).save.unlockedLevel, 30);
+  assert.deepEqual(storage.migrate({ levelStars: { 1: 3, 99: 2, a: 1 } }).levelStars, { 1: 3 });
+  for (const q of ['?night=1', '?level=5']) assert.equal(storage.writeSave(first.save, q, memory()), false, q);
+});
+await test('thử lại đêm: giữ nguyên bố trí, trận mới từ cùng thế trận', () => {
+  const snapshot = ready(withPlots([[7, 'thorn_fence'], [3, 'owl_tower']]));
+  const a = night.createNight(sim.startNightCombat(snapshot), snapshot.gold, 1);
+  a.structures.forEach((t) => (t.hp = 0));
+  a.castleHp = 0;
+  const b = night.createNight(sim.startNightCombat(snapshot), snapshot.gold, 2);
+  assert.deepEqual(b.structures.map((t) => [t.plot, t.id, t.hp]), snapshot.plots.flatMap((p, i) => (p ? [[i, p.id, p.maxHp]] : [])));
+  assert.equal(b.castleHp, b.castleMax);
+  assert.equal(sim.reopenDay(snapshot).phase, 'day');
+});
+
 await server.close();
 console.log(`\n${passed} PASS, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);

@@ -17,8 +17,8 @@ interface ChapterSeed {
 
 const SEEDS: ChapterSeed[] = [
   { biome: 'oak_spring', weather: 'fireflies', caves: ['north'], boss: { id: 'iron_fang', hp: 900, attack: 30 }, enemies: ['shadow_wolf', 'bat', 'boar'] },
-  { biome: 'sakura_valley', weather: 'petals', caves: ['north', 'east'], boss: { id: 'night_dancer', hp: 1400, attack: 38 }, enemies: ['shadow_wolf', 'bat', 'boar'] },
-  { biome: 'autumn_blaze', weather: 'leaves', caves: ['north', 'west'], boss: { id: 'smoke_monkey', hp: 2100, attack: 46 }, enemies: ['shadow_wolf', 'boar', 'bat', 'smoke_marten'] },
+  { biome: 'sakura_valley', weather: 'petals', caves: ['north', 'east'], boss: { id: 'night_dancer', hp: 1400, attack: 38 }, enemies: ['shadow_wolf', 'smoke_marten', 'bat', 'boar'] },
+  { biome: 'autumn_blaze', weather: 'leaves', caves: ['north', 'west'], boss: { id: 'smoke_monkey', hp: 2100, attack: 46 }, enemies: ['shadow_wolf', 'ash_stag', 'boar', 'bat', 'smoke_marten'] },
   { biome: 'observatory_ridge', weather: 'mist', caves: ['north', 'east', 'west'], boss: { id: 'frost_stag', hp: 3000, attack: 55 }, enemies: ['shadow_wolf', 'bat', 'smoke_marten', 'ash_stag'] },
   { biome: 'frost_peak', weather: 'snow', caves: ['north', 'south', 'east'], boss: { id: 'black_crow', hp: 4200, attack: 66 }, enemies: ['boar', 'bat', 'smoke_marten', 'ash_stag'] },
   { biome: 'eclipse_finale', weather: 'eclipse', caves: ['north', 'east', 'south', 'west'], boss: { id: 'eclipse_beast', hp: 6500, attack: 84 }, enemies: ['shadow_wolf', 'bat', 'boar', 'smoke_marten', 'ash_stag'] },
@@ -92,7 +92,7 @@ export const BUILDINGS: readonly BuildingDef[] = [
   building('lumber_mill', true, 'fox', 'income', [40, 45], [0, 0], [160, 240], [16, 28], ['quick_sawmill', 65, 10, 300, 52], ['resin_store', 70, 10, 360, 42], { yields: 'wood' }),
   building('thorn_fence', true, 'bear', 'block', [20, 25], [10, 20], [320, 520], [6, 10], ['moss_wall', 45, 40, 1100, 10], ['venom_briar', 50, 35, 700, 28]),
   building('owl_tower', true, 'owl', 'damage', [50, 55], [20, 25], [200, 300], [18, 30], ['scout_beacon', 80, 40, 380, 44], ['wind_tower', 90, 45, 360, 62]),
-  building('bear_barracks', true, 'bear', 'block', [60, 60], [25, 30], [380, 560], [2, 3], ['iron_bastion', 90, 50, 1200, 3], ['hammer_band', 95, 45, 760, 5]),
+  building('bear_barracks', true, 'bear', 'block', [60, 60], [25, 30], [380, 560], [2, 3], ['iron_bastion', 90, 50, 1200, 3], ['hammer_band', 95, 45, 760, 3]),
   building('rune_shrine', false, 'fox', 'aura', [70, 70], [30, 30], [240, 340], [8, 14], ['dawn_bell', 100, 50, 460, 24], ['alliance_seal', 110, 50, 480, 22], { unlockChapter: 3 }),
   building('rabbit_trap', false, 'rabbit', 'hold', [25, 30], [10, 15], [80, 120], [2, 3], ['vine_net', 45, 25, 160, 5], ['honey_pit', 50, 20, 180, 4], { unlockChapter: 2 }),
 ];
@@ -101,8 +101,8 @@ export const BUILDING_ICONS: Record<BuildingId, string> = {
 };
 
 export const ENEMIES: Record<EnemyId, { power: number; flying?: boolean; charger?: boolean; icon: string }> = {
-  shadow_wolf: { power: 6, icon: '🐺' },
-  bat: { power: 5, flying: true, icon: '🦇' },
+  shadow_wolf: { power: 3, icon: '🐺' },
+  bat: { power: 2.5, flying: true, icon: '🦇' },
   boar: { power: 12, charger: true, icon: '🐗' },
   smoke_marten: { power: 9, icon: '🦨' },
   ash_stag: { power: 15, charger: true, icon: '🦌' },

@@ -4,6 +4,7 @@ import {
   Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry, PointLight, Quaternion, RingGeometry,
   Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace, Sprite, TorusGeometry, Vector3, type BufferGeometry, type Material,
 } from 'three';
+import { CAVE_DISTANCE, CAVE_VECTORS, COURT_RADIUS, COURT_TOP, PLOT_POSITIONS } from '../game/layout';
 import type { BuildingId, CaveDir } from '../game/types';
 import type { Biome } from './biomes';
 import { createCastle, type Castle } from './castle';
@@ -15,19 +16,11 @@ import type { Textures } from './textures';
 
 export { groundObjectAt } from './kit';
 
-export const COURT_TOP = 0.3;
-export const COURT_RADIUS = 11.6;
+export { CAVE_DISTANCE, CAVE_VECTORS, COURT_RADIUS, COURT_TOP, PLOT_POSITIONS } from '../game/layout';
 export const PLOT_RADIUS = 1.25;
-export const CAVE_DISTANCE = 16.4;
 export const CAVE_DIRS: readonly CaveDir[] = ['north', 'east', 'south', 'west'];
-export const CAVE_VECTORS: Record<CaveDir, [number, number]> = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
 
 const polar = (r: number, deg: number): [number, number] => [Math.cos((deg * Math.PI) / 180) * r, Math.sin((deg * Math.PI) / 180) * r];
-/** 0–3 vòng trong, 4–7 vòng ngoài. */
-export const PLOT_POSITIONS: readonly [number, number][] = [
-  ...[45, 135, 225, 315].map((a) => polar(5.7, a)),
-  ...[22.5, 112.5, 202.5, 292.5].map((a) => polar(9.1, a)),
-];
 
 export function terrainHeight(x: number, z: number): number {
   const r = Math.hypot(x, z);
@@ -50,6 +43,9 @@ export interface World {
   /** null: chế độ ngắm (mọi cửa đều có mắt sói); mảng: chỉ cửa bị cảnh báo mới sáng */
   setAlerts(dirs: readonly CaveDir[] | null): void;
   faceFox(target: readonly [number, number] | null): void;
+  /** combat điều khiển Vua Cáo; releaseFox trả về trước cổng */
+  driveFox(x: number, y: number, z: number, yaw: number, roll: number, pitch: number): void;
+  releaseFox(): void;
   /** torch 0..1, eyes 0..1 */
   update(time: number, dt: number, torch: number, eyes: number, motion: boolean): void;
 }
@@ -435,6 +431,7 @@ export function buildWorld(tex: Textures): World {
   fox.group.scale.setScalar(1.12);
   fox.group.rotation.y = -0.15;
   root.add(fox.group);
+  let foxDriven = false;
 
   const alarmed = (i: number) => !alerts || alerts.includes(CAVE_DIRS[i]!);
 
@@ -461,6 +458,19 @@ export function buildWorld(tex: Textures): World {
           flameGlows[k]!.material.color.set(warm ? '#ff8a2a' : '#4a86e0');
         }
       });
+    },
+    driveFox(x, y, z, yaw, roll, pitch) {
+      foxDriven = true;
+      fox.group.position.set(x, y, z);
+      fox.group.rotation.set(pitch, yaw, roll, 'YXZ');
+      fox.group.scale.setScalar(1.3);
+    },
+    releaseFox() {
+      if (!foxDriven) return;
+      foxDriven = false;
+      fox.group.position.set(1.35, COURT_TOP + 0.03, 5.0);
+      fox.group.rotation.set(0, foxYaw, 0);
+      fox.group.scale.setScalar(1.12);
     },
     faceFox(target) {
       foxYaw = target ? Math.atan2(target[0] - fox.group.position.x, target[1] - fox.group.position.z) : -0.15;
@@ -500,7 +510,7 @@ export function buildWorld(tex: Textures): World {
       const t = motion ? time : 0;
       fox.update(t);
       const turn = Math.atan2(Math.sin(foxYaw - fox.group.rotation.y), Math.cos(foxYaw - fox.group.rotation.y));
-      fox.group.rotation.y += turn * (motion ? Math.min(1, dt * 8) : 1);
+      if (!foxDriven) fox.group.rotation.y += turn * (motion ? Math.min(1, dt * 8) : 1);
       ghostScale = motion ? Math.min(1, ghostScale + dt * 4) : 1;
       ghostMat.opacity = 0.46 + Math.sin(t * 3) * 0.1;
       for (const p of plots) {
