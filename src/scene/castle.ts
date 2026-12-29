@@ -1,0 +1,222 @@
+// Lâu Đài Cây Sồi Thái Dương.
+import {
+  BoxGeometry, CatmullRomCurve3, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, LatheGeometry, Mesh,
+  MeshLambertMaterial, MeshStandardMaterial, OctahedronGeometry, PointLight, Shape, Sprite, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry,
+} from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { basic, glowSprite, groundObjectAt, lambert, mesh, type Tinter } from './kit';
+import { mulberry32 } from './random';
+import type { Textures } from './textures';
+
+export interface Castle {
+  group: Group;
+  lights: PointLight[];
+  glows: Sprite[];
+  flames: Mesh[];
+  crystal: MeshStandardMaterial;
+  /** Làm mờ tán lá khi do thám để không che bãi đất. */
+  setFade(opacity: number): void;
+}
+
+function tube(points: Vector3[], r0: number, r1: number): BufferGeometry {
+  const curve = new CatmullRomCurve3(points);
+  const segments = 20;
+  const radial = 10;
+  const geo = new TubeGeometry(curve, segments, 1, radial, false);
+  const pos = geo.attributes.position!;
+  const center = new Vector3();
+  const v = new Vector3();
+  for (let i = 0; i <= segments; i++) {
+    curve.getPointAt(i / segments, center);
+    const r = r0 + (r1 - r0) * (i / segments);
+    for (let j = 0; j <= radial; j++) {
+      const k = i * (radial + 1) + j;
+      v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(r).add(center);
+      pos.setXYZ(k, v.x, v.y, v.z);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Cầu lá gồ ghề mềm: đẩy đỉnh theo sóng 3 chiều rồi làm mượt lại. */
+function leafClump(r: number, seed: number): BufferGeometry {
+  const raw = new IcosahedronGeometry(r, r > 1 ? 4 : 3);
+  raw.deleteAttribute('normal');
+  raw.deleteAttribute('uv');
+  const geo = mergeVertices(raw);
+  raw.dispose();
+  const p = geo.attributes.position!;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    const k = 1 + 0.11 * Math.sin(x * 5.3 + seed) * Math.sin(y * 5.9 + seed * 2) * Math.sin(z * 5.1 + seed * 3) + 0.035 * Math.sin((x + y) * 11 + z * 9);
+    p.setXYZ(i, x * k, y * k, z * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function createCastle(tex: Textures, tint: Tinter, groundY: number): Castle {
+  const group = new Group();
+  const body = new Group(); // thân + rễ, được đặt chạm nền
+  const rnd = mulberry32(5);
+
+  const bark = new MeshStandardMaterial({ color: '#8a5c3a', map: tex.bark, roughness: 0.95 });
+  const profile = [[0, 0.05], [2.75, 0.05], [2.25, 0.55], [1.8, 1.5], [1.55, 2.9], [1.65, 4.4], [1.95, 5.5], [1.35, 6.4], [0.4, 7.2]];
+  const trunkGeo = new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 56);
+  const pos = trunkGeo.attributes.position!;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const a = Math.atan2(z, x) + y * 0.2;
+    const r = Math.hypot(x, z) * (1 + 0.085 * Math.sin(a * 7 - y * 2.2) + 0.04 * Math.sin(a * 13 + y * 3));
+    pos.setXYZ(i, Math.cos(a) * r, y, Math.sin(a) * r);
+  }
+  trunkGeo.computeVertexNormals();
+  body.add(mesh(trunkGeo, bark));
+
+  // rễ bạnh bám xuống sân
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + 0.35;
+    // chừa lối vào cổng ở phía +z
+    if (Math.abs(a - Math.PI / 2) < 0.42) continue;
+    const reach = 3.4 + rnd() * 0.6;
+    const at = (r: number, y: number, twist = 0) => new Vector3(Math.cos(a + twist) * r, y, Math.sin(a + twist) * r);
+    body.add(mesh(tube([at(1.2, 2.0), at(2.2, 0.85, 0.06), at(3.0, 0.3, -0.04), at(reach, 0.14, 0.08)], 0.62, 0.13), bark));
+    body.add(mesh(new IcosahedronGeometry(0.2, 1), bark, Math.cos(a + 0.08) * reach, 0.18, Math.sin(a + 0.08) * reach));
+  }
+  groundObjectAt(body, groundY);
+  group.add(body);
+
+  // cành
+  const crown = new Group();
+  const branchMat = new MeshLambertMaterial({ color: '#7a4f31', map: tex.bark, transparent: true });
+  const branch = (to: [number, number, number], r = 0.45, parent: Group = crown, mat: MeshLambertMaterial = branchMat) => {
+    const [x, y, z] = to;
+    parent.add(mesh(tube([new Vector3(x * 0.15, 4.3, z * 0.15), new Vector3(x * 0.55, (4.6 + y) / 2 + 0.3, z * 0.55), new Vector3(x, y, z)], r, 0.12), mat));
+  };
+  ([[3.6, 7.2, 0.6], [-3.6, 7.4, 0.3], [0.5, 8.2, -3.4], [1.4, 8.6, 2.2], [-2.2, 8.0, -2.2], [-1.6, 9.0, 1.8]] as [number, number, number][]).forEach((b) => branch(b));
+
+  // tán lá: cụm cầu mượt, lệch tông theo hướng nắng
+  const leafMats = [0, 1, 2].map((i) => tint.lambert((b) => b.leaves[i]!, { transparent: true }));
+  const blobs: [number, number, number, number][] = [
+    [0, 9.9, 0, 2.5], [2.6, 8.7, 0.8, 2.0], [-2.7, 8.8, 0.5, 2.1], [0.4, 8.6, -2.7, 2.1], [0.9, 8.7, 2.3, 1.75], [-1.7, 9.6, -1.6, 1.8], [1.8, 9.9, -1.3, 1.7],
+    [-1.3, 10.4, 1.0, 1.6], [1.3, 10.9, 0.5, 1.45], [-0.3, 11.3, -0.5, 1.35], [3.8, 7.5, -0.6, 1.4], [-3.9, 7.6, -0.5, 1.45], [2.7, 7.6, -2.3, 1.5],
+    [-2.6, 7.7, -2.2, 1.55], [-2.2, 7.8, 2.0, 1.35], [2.6, 7.7, 2.1, 1.3], [-0.4, 8.0, -3.8, 1.35], [0, 7.7, 1.9, 1.15],
+  ];
+  blobs.forEach(([x, y, z, r], n) => {
+    const light = (y - 9) * 0.6 + x * 0.22 + z * 0.12;
+    const tone = light > 0.55 ? 0 : light > -0.65 ? 1 : 2;
+    crown.add(mesh(leafClump(r, n), leafMats[tone]!, x, y, z));
+    // chùm nhỏ viền ngoài, cùng tông để tán liền khối
+    for (let k = 0; k < 5; k++) {
+      const a = rnd() * Math.PI * 2;
+      const e = rnd() * 1.6 - 0.5;
+      crown.add(mesh(leafClump(r * (0.36 + rnd() * 0.14), n + k), leafMats[e > 0.7 ? Math.max(0, tone - 1) : tone]!,
+        x + Math.cos(a) * Math.cos(e) * r * 0.78, y + Math.sin(e) * r * 0.78, z + Math.sin(a) * Math.cos(e) * r * 0.78));
+    }
+  });
+  group.add(crown);
+
+  // cổng vòm đá sồi
+  const gate = new Group();
+  const stone = tint.lambert((b) => b.cobble);
+  const wood = lambert('#5a3620', { map: tex.bark });
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 4; i++) gate.add(mesh(new BoxGeometry(0.52, 0.46, 0.7), stone, sx * 1.02, 0.23 + i * 0.48, 0));
+  }
+  for (let i = 0; i <= 8; i++) {
+    const a = (i / 8) * Math.PI;
+    const s = mesh(new BoxGeometry(0.48, 0.42, 0.72), stone, Math.cos(a) * 1.02, 1.92 + Math.sin(a) * 1.02, 0);
+    s.rotation.z = a - Math.PI / 2;
+    gate.add(s);
+  }
+  const door = new Shape();
+  door.moveTo(-0.8, 0);
+  door.lineTo(-0.8, 1.9);
+  door.absarc(0, 1.9, 0.8, Math.PI, 0, true);
+  door.lineTo(0.8, 0);
+  door.closePath();
+  gate.add(mesh(new ExtrudeGeometry(door, { depth: 0.25, bevelEnabled: false }), wood, 0, 0, -0.2));
+  for (const x of [-0.4, 0, 0.4]) gate.add(mesh(new BoxGeometry(0.05, 2.3, 0.04), lambert('#2f1b10'), x, 1.15, 0.07));
+  const gold = new MeshStandardMaterial({ color: '#e9b63a', metalness: 0.45, roughness: 0.4, emissive: '#5a3a00' });
+  const emblem = mesh(new CylinderGeometry(0.55, 0.55, 0.16, 24), gold, 0, 3.35, 0.35);
+  emblem.rotation.x = Math.PI / 2;
+  gate.add(emblem);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const ray = mesh(new ConeGeometry(0.11, 0.34, 4), gold, Math.cos(a) * 0.68, 3.35 + Math.sin(a) * 0.68, 0.35);
+    ray.rotation.z = a - Math.PI / 2;
+    gate.add(ray);
+  }
+  const crystal = new MeshStandardMaterial({ color: '#ffd45a', emissive: '#ff9d1c', emissiveIntensity: 1.4, roughness: 0.25 });
+  gate.add(mesh(new OctahedronGeometry(0.32), crystal, 0, 3.35, 0.52, false));
+  gate.position.z = 2.55;
+  groundObjectAt(gate, groundY);
+  group.add(gate);
+  const sunGlow = glowSprite(tex.glow, '#ffc04a', 2.2, 0.55);
+  sunGlow.position.set(0, groundY + 3.35, 3.25);
+  group.add(sunGlow);
+
+  // bậc thềm
+  for (let i = 0; i < 2; i++) {
+    const step = mesh(new BoxGeometry(2.8 - i * 0.4, 0.14, 0.5), stone, 0, 0, 3.55 - i * 0.4);
+    groundObjectAt(step, groundY);
+    if (i) step.position.y += 0.1;
+    group.add(step);
+  }
+
+  // cửa sổ sáng đèn
+  const windowMat = basic('#ffd27a');
+  for (const [a, y] of [[0.55, 4.1], [2.6, 3.6], [1.35, 4.9], [-0.9, 4.4]] as const) {
+    const w = mesh(new CylinderGeometry(0.24, 0.24, 0.18, 14), windowMat, Math.cos(a) * 1.8, groundY + y, Math.sin(a) * 1.8, false);
+    w.lookAt(0, groundY + y, 0);
+    w.rotateX(Math.PI / 2);
+    const rim = mesh(new TorusGeometry(0.27, 0.07, 6, 16), wood, w.position.x * 1.05, w.position.y, w.position.z * 1.05);
+    rim.lookAt(w.position.x * 2, w.position.y, w.position.z * 2);
+    group.add(w, rim);
+  }
+
+  // 4 lồng đèn treo dưới cành
+  const glows: Sprite[] = [sunGlow];
+  const flames: Mesh[] = [];
+  const limbMat = new MeshLambertMaterial({ color: '#7a4f31', map: tex.bark });
+  const chain = lambert('#2e2118');
+  const cap = lambert('#4a2d18');
+  const lanternMat = tint.lambert((b) => b.lantern, { emissive: '#ff9a20', emissiveIntensity: 0.75 });
+  for (const [x, z] of [[3.5, 2.2], [-3.5, 2.2], [3.4, -2.4], [-3.4, -2.4]] as const) {
+    branch([x, 5.6, z], 0.3, group, limbMat);
+    const lantern = new Group();
+    lantern.add(mesh(new CylinderGeometry(0.025, 0.025, 1.6, 5), chain, 0, 0.95, 0, false));
+    lantern.add(mesh(new ConeGeometry(0.34, 0.22, 6), cap, 0, 0.3, 0));
+    const lamp = mesh(new CylinderGeometry(0.24, 0.2, 0.42, 6), lanternMat, 0, 0, 0, false);
+    lantern.add(lamp, mesh(new CylinderGeometry(0.22, 0.22, 0.07, 6), cap, 0, -0.25, 0));
+    lantern.position.set(x, groundY + 3.85, z);
+    const g = glowSprite(tex.glow, '#ffab40', 2, 0.8);
+    lantern.add(g);
+    glows.push(g);
+    flames.push(lamp);
+    group.add(lantern);
+  }
+
+  const lights = [[0, 2.6, 4.4], [3.9, 3.6, 2.4], [-3.9, 3.6, 2.4]].map(([x, y, z]) => {
+    const l = new PointLight('#ffa03c', 0, 13, 1.6);
+    l.position.set(x!, groundY + y!, z!);
+    group.add(l);
+    return l;
+  });
+
+  return {
+    group, lights, glows, flames, crystal,
+    setFade(opacity) {
+      for (const m of [...leafMats, branchMat]) {
+        m.opacity = opacity;
+        m.depthWrite = opacity > 0.9;
+      }
+      crown.traverse((o) => void (o.castShadow = opacity > 0.6));
+    },
+  };
+}

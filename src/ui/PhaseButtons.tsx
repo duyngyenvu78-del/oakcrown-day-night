@@ -1,0 +1,23 @@
+import { phaseOf, PHASE_T } from '../game/timeCycle';
+import { useI18n } from '../i18n';
+
+export const PHASES = [
+  { id: 'day', icon: '☀️' },
+  { id: 'dusk', icon: '🌅' },
+  { id: 'night', icon: '🌙' },
+] as const;
+
+export function PhaseButtons({ tod, onTod }: { tod: number; onTod: (t: number) => void }) {
+  const { t } = useI18n();
+  const phase = phaseOf(tod);
+  return (
+    <div className="phases" role="group" aria-label={t('timeOfDay')}>
+      {PHASES.map((p) => (
+        <button key={p.id} className="btn phases__btn" aria-pressed={phase === p.id} onClick={() => onTod(PHASE_T[p.id])} data-qa={`phase-${p.id}`}>
+          <span aria-hidden="true">{p.icon}</span>
+          <small>{t(p.id)}</small>
+        </button>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,386 @@
+// Một canvas WebGL duy nhất cho cả ứng dụng: EntryGate, Lobby và Do thám.
+import { useEffect, useRef, useState } from 'react';
+import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { sampleAtmosphere } from '../game/timeCycle';
+import type { BiomeId, BuildingId, CaveDir } from '../game/types';
+import { useI18n } from '../i18n';
+import { BIOMES } from './biomes';
+import { buildEnvironment } from './environment';
+import { buildWorld, CAVE_DIRS, CAVE_DISTANCE, CAVE_VECTORS, COURT_RADIUS, PLOT_POSITIONS } from './meshes';
+import { createTextures } from './textures';
+
+export type SceneView = 'entry' | 'lobby' | 'stage';
+
+export interface SceneProps {
+  view: SceneView;
+  biome: BiomeId;
+  /** thời khắc đích t ∈ [0,1] */
+  tod: number;
+  reducedMotion: boolean;
+  activeCaves: readonly CaveDir[];
+  selectedPlot: number | null;
+  blueprint: BuildingId;
+  /** vùng màn hình dành cho cảnh (không bị UI che) */
+  focusEl: HTMLElement | null;
+  onPlot: (index: number) => void;
+}
+
+const INTRO_FROM = 0.58;
+const INTRO_SECONDS = 1.1;
+const FOV = 36;
+
+interface Pose {
+  az: number;
+  el: number;
+  dist: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  ox: number;
+  oy: number;
+}
+
+const ring = (r: number, y: number, n = 12) => Array.from({ length: n }, (_, i) => new Vector3(Math.cos((i / n) * 6.283) * r, y, Math.sin((i / n) * 6.283) * r));
+const TREE_POINTS = [...ring(5.3, 8.6), ...ring(5.3, 7), new Vector3(0, 12.4, 0), ...ring(6.6, 0.3)];
+const STAGE_POINTS = [
+  ...ring(COURT_RADIUS, 0.3, 16),
+  new Vector3(0, 9, 0),
+  ...CAVE_DIRS.flatMap((d) => {
+    const [x, z] = CAVE_VECTORS[d];
+    return [-2.9, 2.9].flatMap((s) => [0, 3].map((y) => new Vector3(x * (CAVE_DISTANCE + 0.3) + z * s, y, z * (CAVE_DISTANCE + 0.3) + x * s)));
+  }),
+];
+
+function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial: SceneProps, onLost: (lost: boolean) => void) {
+  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.toneMapping = ACESFilmicToneMapping;
+  // PCFSoftShadowMap đã bị gỡ ở three mới; PCFShadowMap hiện là bóng mềm.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(FOV, 1, 0.5, 900);
+  const tex = createTextures();
+  const world = buildWorld(tex);
+  scene.add(world.root);
+  const env = buildEnvironment(scene, tex, Math.min(window.innerWidth, window.innerHeight) < 600 ? 1024 : 2048);
+
+  let props = initial;
+  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const still = () => props.reducedMotion || prefersReduced.matches;
+
+  let introAt = props.view === 'entry' && !still() ? 0 : INTRO_SECONDS;
+  let tod = introAt < INTRO_SECONDS ? INTRO_FROM : props.tod;
+  let orbit = 0.25;
+  let userAz = 0;
+  let pose: Pose | null = null;
+  let from: Pose | null = null;
+  let progress = 1;
+  let width = 1;
+  let height = 1;
+  let safe = { x: 0, y: 0, w: 1, h: 1 };
+  let raf = 0;
+  let last = performance.now();
+  let time = 0;
+  let fade = 1;
+  let settledFrames = 0;
+
+  const measure = () => {
+    const rect = host.getBoundingClientRect();
+    width = Math.max(1, Math.round(rect.width));
+    height = Math.max(1, Math.round(rect.height));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    const f = props.focusEl?.getBoundingClientRect();
+    const next = f && f.width > 40 && f.height > 40 ? { x: f.left - rect.left, y: f.top - rect.top, w: f.width, h: f.height } : { x: 0, y: 0, w: width, h: height };
+    // vùng nhìn đổi (mở bảng công trình, xoay máy): lướt camera tới khung mới
+    if (pose && progress >= 1 && Math.abs(next.h - safe.h) + Math.abs(next.w - safe.w) > 4) {
+      from = pose;
+      progress = 0;
+    }
+    safe = next;
+    settledFrames = 0;
+  };
+
+  const goal = (): Pose => {
+    const portrait = safe.h > safe.w * 0.9;
+    let az: number;
+    let el: number;
+    let ty: number;
+    let points = TREE_POINTS;
+    if (props.view === 'entry') {
+      az = orbit;
+      el = 0.36;
+      ty = 5;
+    } else if (props.view === 'lobby') {
+      az = 0.3 + userAz;
+      el = 0.38;
+      ty = 5;
+    } else {
+      az = (portrait ? 0.66 : 0.36) + Math.max(-0.7, Math.min(0.7, userAz));
+      el = portrait ? 0.98 : 0.8;
+      ty = 1.5;
+      points = STAGE_POINTS;
+    }
+    const tanHalf = Math.tan((FOV * Math.PI) / 360);
+    const tanY = (tanHalf * safe.h) / height;
+    const tanX = (tanHalf * safe.w) / height;
+    const dir = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    const forward = dir.clone().negate();
+    const right = forward.clone().cross(new Vector3(0, 1, 0)).normalize();
+    const up = right.clone().cross(forward);
+    const target = new Vector3(0, ty, 0);
+    const q = new Vector3();
+    let dist = 20;
+    let minX = 0;
+    let maxX = 0;
+    let minY = 0;
+    let maxY = 0;
+    for (let pass = 0; pass < 4; pass++) {
+      dist = 8;
+      for (const p of points) {
+        q.copy(p).sub(target);
+        const depth = q.dot(forward);
+        dist = Math.max(dist, Math.abs(q.dot(right)) / tanX - depth, Math.abs(q.dot(up)) / tanY - depth);
+      }
+      minX = minY = Infinity;
+      maxX = maxY = -Infinity;
+      for (const p of points) {
+        q.copy(p).sub(target);
+        const depth = dist + q.dot(forward);
+        const x = q.dot(right) / depth;
+        const y = q.dot(up) / depth;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+      if (pass < 3) target.addScaledVector(up, ((minY + maxY) / 2) * dist).addScaledVector(right, ((minX + maxX) / 2) * dist);
+    }
+    const scale = height / 2 / tanHalf;
+    return {
+      az, el, dist: dist * 1.02, tx: target.x, ty: target.y, tz: target.z,
+      ox: width / 2 + ((minX + maxX) / 2) * scale - (safe.x + safe.w / 2),
+      oy: height / 2 - ((minY + maxY) / 2) * scale - (safe.y + safe.h / 2),
+    };
+  };
+
+  const blend = (a: Pose, b: Pose, f: number): Pose => {
+    const out = { ...b };
+    for (const key of Object.keys(out) as (keyof Pose)[]) out[key] = a[key] + (b[key] - a[key]) * f;
+    const turn = Math.atan2(Math.sin(b.az - a.az), Math.cos(b.az - a.az));
+    out.az = a.az + turn * f;
+    return out;
+  };
+
+  const v = new Vector3();
+  const screenOf = (x: number, y: number, z: number) => {
+    v.set(x, y, z).project(camera);
+    return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
+  };
+
+  const frame = (now: number) => {
+    raf = requestAnimationFrame(frame);
+    const real = Math.min(0.5, Math.max(0, (now - last) / 1000));
+    last = now;
+    const dt = Math.min(0.05, real);
+    const motion = !still();
+    time += dt;
+    if (props.view === 'entry' && motion) orbit += dt * 0.055;
+
+    if (introAt < INTRO_SECONDS) {
+      introAt += real;
+      const f = Math.min(1, introAt / INTRO_SECONDS);
+      tod = INTRO_FROM + (props.tod - INTRO_FROM) * f * f * (3 - 2 * f);
+    } else {
+      tod += (props.tod - tod) * (motion ? Math.min(1, real * 6) : 1);
+    }
+
+    const target = goal();
+    if (progress < 1 && from) {
+      progress = motion ? Math.min(1, progress + real / 0.45) : 1;
+      pose = blend(from, target, progress * progress * (3 - 2 * progress));
+    } else pose = target;
+
+    const c = Math.cos(pose.el);
+    camera.position.set(pose.tx + Math.sin(pose.az) * c * pose.dist, pose.ty + Math.sin(pose.el) * pose.dist, pose.tz + Math.cos(pose.az) * c * pose.dist);
+    camera.lookAt(pose.tx, pose.ty, pose.tz);
+    camera.setViewOffset(width, height, pose.ox, pose.oy, width, height);
+    camera.updateMatrixWorld();
+
+    const atmosphere = sampleAtmosphere(tod);
+    renderer.toneMappingExposure = env.update(atmosphere, time, real, pose.dist, motion);
+    const wantFade = props.view === 'stage' ? 0.22 : 1;
+    fade += (wantFade - fade) * (motion ? Math.min(1, real * 7) : 1);
+    world.castle.setFade(fade);
+    world.update(time, real, atmosphere.torch, atmosphere.wolfEyes, motion);
+    renderer.render(scene, camera);
+
+    // trạng thái cho QA tự động
+    const settled = progress >= 1 && introAt >= INTRO_SECONDS && Math.abs(tod - props.tod) < 0.005;
+    settledFrames = settled ? settledFrames + 1 : 0;
+    canvas.dataset.settled = String(settledFrames > 2);
+    if (settledFrames === 3) {
+      canvas.dataset.plots = JSON.stringify(props.view === 'stage' ? PLOT_POSITIONS.map(([x, z]) => screenOf(x, 0.45, z)) : []);
+    }
+  };
+
+  const start = () => {
+    cancelAnimationFrame(raf);
+    last = performance.now();
+    raf = requestAnimationFrame(frame);
+  };
+  const stop = () => cancelAnimationFrame(raf);
+
+  /* ---------- tương tác ---------- */
+  let drag: { id: number; x: number; y: number; moved: number } | null = null;
+  const down = (e: PointerEvent) => {
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
+    canvas.setPointerCapture?.(e.pointerId);
+  };
+  const move = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    drag.moved += Math.abs(dx) + Math.abs(e.clientY - drag.y);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    if (props.view !== 'entry') {
+      userAz -= (dx / width) * 5;
+      if (props.view === 'stage') userAz = Math.max(-0.7, Math.min(0.7, userAz));
+      settledFrames = 0;
+    }
+  };
+  const up = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const tap = drag.moved < 10;
+    drag = null;
+    if (!tap || props.view !== 'stage') return;
+    const rect = canvas.getBoundingClientRect();
+    let best = -1;
+    let bestD = 34;
+    PLOT_POSITIONS.forEach(([x, z], i) => {
+      const p = screenOf(x, 0.45, z);
+      const d = Math.hypot(p.x - (e.clientX - rect.left), p.y - (e.clientY - rect.top));
+      if (d < bestD) {
+        best = i;
+        bestD = d;
+      }
+    });
+    if (best >= 0) props.onPlot(best);
+  };
+  const cancel = () => (drag = null);
+  const skipIntro = () => {
+    if (introAt < INTRO_SECONDS) {
+      introAt = INTRO_SECONDS;
+      tod = props.tod;
+    }
+  };
+  const lost = (e: Event) => {
+    e.preventDefault();
+    stop();
+    onLost(true);
+  };
+  const restored = () => {
+    onLost(false);
+    measure();
+    start();
+  };
+  const visibility = () => (document.hidden ? stop() : start());
+  canvas.addEventListener('pointerdown', down);
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', cancel);
+  window.addEventListener('pointerdown', skipIntro);
+  canvas.addEventListener('webglcontextlost', lost);
+  canvas.addEventListener('webglcontextrestored', restored);
+  document.addEventListener('visibilitychange', visibility);
+  const observer = new ResizeObserver(measure);
+  observer.observe(host);
+  if (initial.focusEl) observer.observe(initial.focusEl);
+
+  const apply = (next: SceneProps, first: boolean) => {
+    const prev = props;
+    props = next;
+    if (first || prev.biome !== next.biome) {
+      world.setBiome(BIOMES[next.biome], first);
+      env.setBiome(BIOMES[next.biome], first);
+    }
+    if (first || prev.activeCaves !== next.activeCaves) world.setActiveCaves(next.activeCaves);
+    if (first || prev.selectedPlot !== next.selectedPlot || prev.blueprint !== next.blueprint) world.setPlot(next.selectedPlot, next.blueprint);
+    if (!first && prev.focusEl !== next.focusEl) {
+      if (prev.focusEl) observer.unobserve(prev.focusEl);
+      if (next.focusEl) observer.observe(next.focusEl);
+    }
+    if (!first && prev.view !== next.view) {
+      userAz = 0;
+      introAt = INTRO_SECONDS;
+      if (pose) {
+        from = pose;
+        progress = 0;
+      }
+    }
+    if (!first && (prev.view !== next.view || prev.focusEl !== next.focusEl)) measure();
+    settledFrames = 0;
+    canvas.dataset.settled = 'false';
+  };
+
+  apply(initial, true);
+  measure();
+  start();
+
+  return {
+    update: (next: SceneProps) => apply(next, false),
+    dispose() {
+      stop();
+      observer.disconnect();
+      canvas.removeEventListener('pointerdown', down);
+      canvas.removeEventListener('pointermove', move);
+      canvas.removeEventListener('pointerup', up);
+      canvas.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('pointerdown', skipIntro);
+      canvas.removeEventListener('webglcontextlost', lost);
+      canvas.removeEventListener('webglcontextrestored', restored);
+      document.removeEventListener('visibilitychange', visibility);
+      scene.traverse((o) => {
+        const m = o as { geometry?: { dispose(): void }; material?: { dispose(): void } | { dispose(): void }[]; dispose?: () => void; isInstancedMesh?: boolean };
+        m.geometry?.dispose();
+        for (const mat of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) mat.dispose();
+        if (m.isInstancedMesh) m.dispose?.();
+      });
+      tex.dispose();
+      renderer.dispose();
+    },
+  };
+}
+
+export function OakcrownScene(props: SceneProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const controller = useRef<ReturnType<typeof createController> | null>(null);
+  const [status, setStatus] = useState<'ok' | 'lost' | 'missing'>('ok');
+  const latest = useRef(props);
+  latest.current = props;
+  const { t } = useI18n();
+
+  useEffect(() => {
+    try {
+      controller.current = createController(host.current!, canvas.current!, latest.current, (lost) => setStatus(lost ? 'lost' : 'ok'));
+    } catch (e) {
+      console.warn('WebGL', e);
+      setStatus('missing');
+    }
+    return () => {
+      controller.current?.dispose();
+      controller.current = null;
+    };
+  }, []);
+
+  useEffect(() => controller.current?.update(props), [props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot]);
+
+  return (
+    <div ref={host} className="scene">
+      <canvas ref={canvas} data-view={props.view} aria-hidden="true" />
+      {status !== 'ok' && <p className="scene__status">{t(status === 'lost' ? 'restoring3d' : 'webglMissing')}</p>}
+    </div>
+  );
+}
