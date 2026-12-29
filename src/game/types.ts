@@ -4,7 +4,9 @@ export type BiomeId = 'oak_spring' | 'sakura_valley' | 'autumn_blaze' | 'observa
 export type TribeId = 'fox' | 'rabbit' | 'bear' | 'owl' | 'ash_wolf';
 export type HeroId = 'xich_vi' | 'tram_son' | 'mien_lac' | 'ngan_da';
 export type BuildingId = 'berry_garden' | 'lumber_mill' | 'thorn_fence' | 'owl_tower' | 'bear_barracks' | 'rune_shrine' | 'rabbit_trap';
-export type EnemyId = 'ash_pup' | 'ash_runner' | 'bone_shield' | 'cinder_howler' | 'night_stalker' | 'ash_shaman' | 'frost_fang' | 'eclipse_wraith';
+export type EnemyId = 'shadow_wolf' | 'bat' | 'boar' | 'smoke_marten' | 'ash_stag';
+export type SynergyId = 'hawk_eye' | 'quick_supply' | 'stronghold' | 'shield_blade' | 'scout_snare' | 'moon_beacon' | 'kin' | 'oak_alliance';
+export type ResourceId = 'gold' | 'wood';
 export type BossId = 'iron_fang' | 'night_dancer' | 'smoke_monkey' | 'frost_stag' | 'black_crow' | 'eclipse_beast';
 export type ShardId = 'dawn' | 'noon' | 'dusk' | 'daybreak' | 'wolf_moon';
 export type CaveDir = 'north' | 'east' | 'south' | 'west';
@@ -15,6 +17,7 @@ export interface BranchDef {
   id: string;
   slot: 'a' | 'b';
   cost: number;
+  wood: number;
   hp: number;
   stat: number;
 }
@@ -22,7 +25,12 @@ export interface BranchDef {
 export interface BuildingDef {
   id: BuildingId;
   core: boolean;
+  tribe: TribeId;
+  unlockChapter: number;
+  /** công trình kinh tế sinh tài nguyên gì */
+  yields?: ResourceId;
   cost: [lv1: number, lv2: number];
+  wood: [lv1: number, lv2: number];
   hp: [lv1: number, lv2: number];
   statKey: StatKey;
   stat: [lv1: number, lv2: number];
@@ -52,7 +60,8 @@ export interface LevelDef {
   index: number;
   caves: CaveDir[];
   nights: number;
-  startCrowns: number;
+  startGold: number;
+  startWood: number;
   enemies: EnemyId[];
   boss?: BossId;
 }
@@ -88,6 +97,8 @@ export interface SaveData {
   languageMode: LanguageMode;
   manualLocale?: string;
   settings: { sound: boolean; haptics: boolean; reducedMotion: boolean };
+  seenStoryChapters?: number[];
+  dayTutorialDone?: boolean;
   /** Để dành cho v1.1; v1.0 không có UI. */
   lives?: number;
 }

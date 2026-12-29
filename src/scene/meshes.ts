@@ -8,7 +8,8 @@ import type { BuildingId, CaveDir } from '../game/types';
 import type { Biome } from './biomes';
 import { createCastle, type Castle } from './castle';
 import { bake, basic, glowSprite, groundObjectAt, lambert, mesh, Tinter } from './kit';
-import { createBuilding, createFox, ghostMaterial } from './props';
+import { createBuildingModel } from './buildings';
+import { createFox } from './props';
 import { mulberry32 } from './random';
 import type { Textures } from './textures';
 
@@ -44,6 +45,11 @@ export interface World {
   setBiome(b: Biome, instant: boolean): void;
   setActiveCaves(dirs: readonly CaveDir[]): void;
   setPlot(index: number | null, building: BuildingId): void;
+  plots: { stakes: Group; mount: Group }[];
+  setRunes(indices: readonly number[]): void;
+  /** null: chế độ ngắm (mọi cửa đều có mắt sói); mảng: chỉ cửa bị cảnh báo mới sáng */
+  setAlerts(dirs: readonly CaveDir[] | null): void;
+  faceFox(target: readonly [number, number] | null): void;
   /** torch 0..1, eyes 0..1 */
   update(time: number, dt: number, torch: number, eyes: number, motion: boolean): void;
 }
@@ -180,7 +186,7 @@ export function buildWorld(tex: Textures): World {
   const soil = tint.lambert((b) => b.path, { map: tex.path });
   const post = lambert('#7a4c28');
   const runeColor = '#7ff3ff';
-  interface Plot { group: Group; rune: Group; ghost: Group }
+  interface Plot { group: Group; rune: Group; ghost: Group; stakes: Group; mount: Group }
   const plots: Plot[] = PLOT_POSITIONS.map(([x, z]) => {
     const group = new Group();
     group.position.set(x, COURT_TOP, z);
@@ -191,11 +197,16 @@ export function buildWorld(tex: Textures): World {
       stones.push(compose(sx, 0, sz, 0.85 + rnd() * 0.4, rnd() * 6));
     }
     group.add(instanced(based(new DodecahedronGeometry(0.15, 0)), rimMat, stones));
+    const stakes = new Group();
     for (const a of [45, 135, 225, 315]) {
       const [px, pz] = polar(PLOT_RADIUS * 0.72, a);
       const stake = mesh(new CylinderGeometry(0.07, 0.08, 0.32, 6), post, px, 0.12 + 0.16, pz);
-      group.add(stake, mesh(new ConeGeometry(0.09, 0.14, 6), lambert('#e9b63a'), px, 0.51, pz));
+      stakes.add(stake, mesh(new ConeGeometry(0.09, 0.14, 6), lambert('#e9b63a'), px, 0.51, pz));
     }
+    group.add(stakes);
+    const mount = new Group();
+    mount.position.y = 0.12;
+    group.add(mount);
     const rune = new Group();
     const runeMat = basic(runeColor, { transparent: true, opacity: 0.85, depthWrite: false, blending: AdditiveBlending, side: DoubleSide });
     for (const [a, b] of [[0.98, 1.1], [1.36, 1.46]] as const) rune.add(mesh(new RingGeometry(a, b, 40).rotateX(-Math.PI / 2), runeMat, 0, 0, 0, false));
@@ -214,9 +225,9 @@ export function buildWorld(tex: Textures): World {
     ghost.position.y = 0.12;
     group.add(rune, ghost);
     root.add(group);
-    return { group, rune, ghost };
+    return { group, rune, ghost, stakes, mount };
   });
-  const ghostMat = ghostMaterial();
+  const ghostMat = basic('#8fe8ff', { transparent: true, opacity: 0.5, depthWrite: false });
   const ghosts = new Map<BuildingId, Group>();
   let ghostScale = 1;
 
@@ -257,6 +268,11 @@ export function buildWorld(tex: Textures): World {
   const flameGlows: Sprite[] = [];
   const banners = new Map<CaveDir, { mat: MeshLambertMaterial; geo: PlaneGeometry; active: boolean }>();
   const caveEyes: Group[] = [];
+  const outerFlames: Mesh[] = [];
+  const coolFlame = basic('#4f8fe0');
+  const coolCore = basic('#bfe0ff');
+  let alerts: readonly CaveDir[] | null = null;
+  let foxYaw = -0.15;
   const hoodGeo = new DodecahedronGeometry(1, 1);
   for (const dir of CAVE_DIRS) {
     const [dx, dz] = CAVE_VECTORS[dir];
@@ -315,6 +331,7 @@ export function buildWorld(tex: Textures): World {
       const flame = new Group();
       const outer = mesh(new ConeGeometry(0.27, 0.72, 8), flameMat, 0, 0.36, 0, false);
       flame.add(outer, mesh(new ConeGeometry(0.13, 0.42, 6), coreMat, 0, 0.22, 0.14, false));
+      outerFlames.push(outer);
       flame.position.y = 2.1;
       torch.add(flame);
       const g = glowSprite(tex.glow, '#ff8a2a', 3, 0.7);
@@ -419,17 +436,42 @@ export function buildWorld(tex: Textures): World {
   fox.group.rotation.y = -0.15;
   root.add(fox.group);
 
+  const alarmed = (i: number) => !alerts || alerts.includes(CAVE_DIRS[i]!);
+
   return {
     root,
     castle,
     caveLights,
+    plots,
+    setRunes(indices) {
+      plots.forEach((p, i) => (p.rune.visible = indices.includes(i)));
+    },
+    setAlerts(dirs) {
+      alerts = dirs;
+      CAVE_DIRS.forEach((dir, i) => {
+        const warm = alarmed(i);
+        const banner = banners.get(dir)!;
+        banner.mat.color.set(!dirs ? (banner.active ? '#ff4b32' : '#ffb02e') : warm ? '#ff4b32' : '#5c86c9');
+        banner.mat.emissive.set(warm ? '#3a1800' : '#0a1430');
+        caveLights[i]!.color.set(warm ? '#ff8c30' : '#4a7fd8');
+        // mỗi cửa có 2 trụ đuốc
+        for (const k of [i * 2, i * 2 + 1]) {
+          outerFlames[k]!.material = warm ? flameMat : coolFlame;
+          (outerFlames[k]!.parent!.children[1] as Mesh).material = warm ? coreMat : coolCore;
+          flameGlows[k]!.material.color.set(warm ? '#ff8a2a' : '#4a86e0');
+        }
+      });
+    },
+    faceFox(target) {
+      foxYaw = target ? Math.atan2(target[0] - fox.group.position.x, target[1] - fox.group.position.z) : -0.15;
+    },
     setBiome(b, instant) {
       tint.apply(b, instant);
     },
     setActiveCaves(dirs) {
       for (const [dir, banner] of banners) {
         banner.active = dirs.includes(dir);
-        banner.mat.color.set(banner.active ? '#ff4b32' : '#ffb02e');
+        if (!alerts) banner.mat.color.set(banner.active ? '#ff4b32' : '#ffb02e');
       }
     },
     setPlot(index, building) {
@@ -440,13 +482,12 @@ export function buildWorld(tex: Textures): World {
         if (!on) return;
         let ghost = ghosts.get(building);
         if (!ghost) {
-          ghost = createBuilding(building);
+          ghost = createBuildingModel(building, 1, undefined, tex.glow).group;
           ghost.traverse((o) => {
             if (o instanceof Mesh) {
-              (o.material as Material).dispose();
               o.material = ghostMat;
               o.castShadow = o.receiveShadow = false;
-            }
+            } else if ((o as Sprite).isSprite) o.visible = false;
           });
           ghosts.set(building, ghost);
         }
@@ -458,6 +499,8 @@ export function buildWorld(tex: Textures): World {
       tint.update(dt);
       const t = motion ? time : 0;
       fox.update(t);
+      const turn = Math.atan2(Math.sin(foxYaw - fox.group.rotation.y), Math.cos(foxYaw - fox.group.rotation.y));
+      fox.group.rotation.y += turn * (motion ? Math.min(1, dt * 8) : 1);
       ghostScale = motion ? Math.min(1, ghostScale + dt * 4) : 1;
       ghostMat.opacity = 0.46 + Math.sin(t * 3) * 0.1;
       for (const p of plots) {
@@ -482,13 +525,13 @@ export function buildWorld(tex: Textures): World {
       }
       eyeMat.opacity = Math.max(0.0, eyes);
       caveEyes.forEach((g, i) => {
-        g.visible = eyes > 0.01;
+        g.visible = eyes > 0.01 && alarmed(i);
         g.scale.y = motion && Math.sin(t * 1.7 + i * 2) > 0.96 ? 0.96 : 1;
         g.traverse((c) => {
           if ((c as Sprite).isSprite) (c as Sprite).material.opacity = eyes * 0.75;
         });
       });
-      wolves.visible = wolfEyes.visible = halos.visible = eyes > 0.01;
+      wolves.visible = wolfEyes.visible = halos.visible = eyes > 0.01 && !alerts;
       if (!wolves.visible) return;
       lurkerMat.opacity = Math.min(0.92, eyes);
       (halos.material as MeshBasicMaterial).opacity = eyes * 0.3;

@@ -200,6 +200,169 @@ await test('api/geo: đọc header hạ tầng, no-store, không lộ gì khác'
   assert.ok(!('Set-Cookie' in out.headers));
 });
 
+const sim = await load('/src/game/daySim.ts');
+const ok = (r) => {
+  assert.ok(r.ok, `bị từ chối: ${r.error}`);
+  return r.state;
+};
+const rich = (level = 1, night = 1) => ({ ...sim.createBattle(level, night), gold: 9999, wood: 9999 });
+const IDS = catalog.BUILDINGS.map((b) => b.id);
+
+await test('daySim: khởi đầu đủ xây ≥ 2 công trình ở cả 30 màn (Màn 1 đủ 3)', () => {
+  for (let no = 1; no <= 30; no++) {
+    let s = sim.createBattle(no);
+    assert.equal(s.plots.length, 8);
+    s = ok(sim.buildOnPlot(s, 0, 'berry_garden'));
+    s = ok(sim.buildOnPlot(s, 7, 'owl_tower'));
+  }
+  let s = sim.createBattle(1);
+  for (const [plot, id] of [[0, 'berry_garden'], [7, 'owl_tower'], [4, 'thorn_fence']]) s = ok(sim.buildOnPlot(s, plot, id));
+  assert.ok(sim.createBattle(1).totalNights >= 3);
+});
+await test('daySim: chặn ô đã có, ngoài phạm vi, thiếu tiền/gỗ, chưa mở khóa, sai pha', () => {
+  const s = ok(sim.buildOnPlot(sim.createBattle(1), 0, 'berry_garden'));
+  assert.equal(sim.buildOnPlot(s, 0, 'owl_tower').error, 'occupied');
+  assert.equal(sim.buildOnPlot(s, 8, 'owl_tower').error, 'plot');
+  assert.equal(sim.buildOnPlot({ ...s, gold: 1 }, 1, 'owl_tower').error, 'gold');
+  assert.equal(sim.buildOnPlot({ ...s, wood: 1 }, 1, 'owl_tower').error, 'wood');
+  assert.equal(sim.buildOnPlot(rich(1), 1, 'rabbit_trap').error, 'locked');
+  assert.equal(sim.buildOnPlot(rich(6), 1, 'rune_shrine').error, 'locked');
+  assert.ok(sim.buildOnPlot(rich(6), 1, 'rabbit_trap').ok);
+  assert.ok(sim.buildOnPlot(rich(11), 1, 'rune_shrine').ok);
+  assert.equal(sim.buildOnPlot(sim.callNightEarly(s), 1, 'owl_tower').error, 'phase');
+});
+await test('daySim: Lv.1→2→3A/3B cho đủ 7 công trình; cộng dồn chi phí; không quá cấp', () => {
+  for (const id of IDS) {
+    for (const branch of ['a', 'b']) {
+      let s = ok(sim.buildOnPlot(rich(11), 0, id));
+      s = ok(sim.upgradePlot(s, 0));
+      assert.equal(sim.upgradePlot(s, 0).error, 'branch');
+      s = ok(sim.upgradePlot(s, 0, branch));
+      const p = s.plots[0];
+      assert.deepEqual([p.level, p.branch], [3, branch]);
+      assert.equal(9999 - s.gold, p.spentGold);
+      assert.equal(9999 - s.wood, p.spentWood);
+      assert.equal(sim.upgradePlot(s, 0, branch).error, 'max');
+    }
+  }
+});
+await test('daySim: hoàn tác 1 bước trả 100%, tháo dỡ trả 75%, gọi đêm xóa hoàn tác', () => {
+  const start = sim.createBattle(1);
+  let s = ok(sim.buildOnPlot(start, 0, 'owl_tower'));
+  let u = ok(sim.undoLastBuild(s));
+  assert.deepEqual([u.gold, u.wood, u.plots[0]], [start.gold, start.wood, null]);
+  assert.equal(sim.undoLastBuild(u).ok, false, 'chỉ 1 bước');
+  s = ok(sim.upgradePlot({ ...s, gold: 500, wood: 500 }, 0));
+  u = ok(sim.undoLastBuild(s));
+  assert.deepEqual([u.gold, u.wood, u.plots[0].level], [500, 500, 1]);
+  const d = ok(sim.demolishPlot(s, 0));
+  assert.equal(d.gold - s.gold, Math.floor((50 + 55) * 0.75));
+  assert.equal(d.wood - s.wood, Math.floor((20 + 25) * 0.75));
+  assert.equal(d.lastUndoAction, undefined);
+  assert.equal(sim.callNightEarly(s).lastUndoAction, undefined);
+});
+await test('daySim: +15% đúng vòng trong (kinh tế) và vòng ngoài (phòng thủ)', () => {
+  assert.equal(sim.plotStats({ id: 'berry_garden', level: 1 }, 0).stat, Math.round(22 * 1.15));
+  assert.equal(sim.plotStats({ id: 'berry_garden', level: 1 }, 4).stat, 22);
+  assert.equal(sim.plotStats({ id: 'lumber_mill', level: 1 }, 3).stat, Math.round(16 * 1.15));
+  assert.equal(sim.plotStats({ id: 'thorn_fence', level: 1 }, 4).hp, Math.round(320 * 1.15));
+  assert.equal(sim.plotStats({ id: 'thorn_fence', level: 1 }, 0).hp, 320);
+  assert.equal(sim.plotStats({ id: 'owl_tower', level: 1 }, 7).stat, Math.round(18 * 1.15));
+  for (const id of ['thorn_fence', 'bear_barracks', 'rabbit_trap', 'owl_tower']) assert.equal(sim.ringBuff(id, 5), 0.15, id);
+  for (const id of ['berry_garden', 'lumber_mill', 'rune_shrine']) assert.equal(sim.ringBuff(id, 1), 0.15, id);
+});
+await test('daySim: thưởng Dũng Khí giảm dần 25% → 0%, chỉ nhận lúc bình minh, bố trí lại thì hủy', () => {
+  const s = sim.createBattle(1);
+  assert.equal(sim.courageRate(s), 0.25);
+  let prev = 1;
+  for (let e = 0; e <= s.daySoftDuration + 30; e += 10) {
+    const r = sim.courageRate({ ...s, dayElapsed: e });
+    assert.ok(r <= prev && r >= 0 && r <= 0.25);
+    prev = r;
+  }
+  assert.equal(sim.courageRate({ ...s, dayElapsed: 999 }), 0);
+  assert.equal(sim.tickDay({ ...s, dayElapsed: s.daySoftDuration }, 5).dayElapsed, s.daySoftDuration);
+  const night = sim.callNightEarly(s);
+  assert.deepEqual([night.phase, night.gold, night.courageBonusGold], ['dusk', s.gold, 10]);
+  const back = sim.reopenDay(sim.finishDusk(night));
+  assert.deepEqual([back.phase, back.gold, back.courageBonusGold], ['day', s.gold, 0]);
+});
+await test('daySim: thu hoạch bình minh cộng đúng sản lượng và vòng lặp Đêm 1→2→3', () => {
+  let s = ok(sim.buildOnPlot(rich(1), 0, 'berry_garden'));
+  s = ok(sim.buildOnPlot(s, 6, 'lumber_mill'));
+  const ready = sim.finishDusk(sim.callNightEarly({ ...s, dayElapsed: 9999 }));
+  assert.equal(sim.runDawnHarvest(s), s, 'chưa đêm thì không thu');
+  const dawn = sim.runDawnHarvest(ready);
+  assert.equal(dawn.nightNumber, 2);
+  assert.equal(dawn.phase, 'dawn');
+  assert.equal(dawn.gold - ready.gold, sim.STIPEND.gold + 25);
+  assert.equal(dawn.wood - ready.wood, sim.STIPEND.wood + 16);
+  assert.equal(dawn.harvestEvents.filter((e) => e.plot >= 0).length, 2);
+  let t = sim.startDay(dawn);
+  t = sim.runDawnHarvest(sim.finishDusk(sim.callNightEarly(t)));
+  assert.equal(t.nightNumber, 3);
+  const last = sim.finishDusk(sim.callNightEarly(sim.startDay(t)));
+  assert.equal(sim.runDawnHarvest(last), last, 'đêm cuối không qua bình minh');
+});
+await test('daySim: hợp lực theo cặp bãi kề nhau, Liên Minh đủ 4 tộc', () => {
+  const put = (list) => list.reduce((s, [plot, id]) => ok(sim.buildOnPlot(s, plot, id)), rich(11));
+  const ids = (s) => sim.computeSynergies(s.plots).links.map((l) => l.id);
+  assert.deepEqual(ids(put([[0, 'owl_tower'], [4, 'bear_barracks']])), ['hawk_eye']);
+  assert.deepEqual(ids(put([[0, 'berry_garden'], [4, 'lumber_mill']])), ['quick_supply']);
+  assert.deepEqual(ids(put([[0, 'berry_garden'], [1, 'thorn_fence']])), ['stronghold']);
+  assert.deepEqual(ids(put([[0, 'owl_tower'], [1, 'owl_tower']])), ['kin']);
+  assert.deepEqual(ids(put([[4, 'owl_tower'], [6, 'bear_barracks']])), [], 'xa nhau thì không');
+  const all = put([[0, 'berry_garden'], [1, 'lumber_mill'], [2, 'thorn_fence'], [3, 'owl_tower']]);
+  const syn = sim.computeSynergies(all.plots);
+  assert.ok(syn.alliance);
+  assert.equal(syn.links.length, 4);
+  assert.ok(syn.economy[0] > 0.2);
+});
+await test('daySim: dự báo đợt quái khớp catalog, cảnh báo Dơi / chắn hướng / Boss', () => {
+  for (const level of catalog.LEVELS) {
+    for (let night = 1; night <= level.nights; night++) {
+      const w = sim.waveFor(level, night);
+      assert.ok(w.dirs.every((d) => level.caves.includes(d)));
+      assert.ok(w.groups.every((g) => level.enemies.includes(g.enemy) && w.dirs.includes(g.dir) && g.count > 0));
+      assert.ok(w.dirs.every((d) => w.groups.some((g) => g.dir === d)), 'mọi cửa mở có quái');
+      assert.equal(Boolean(w.boss), Boolean(level.boss) && night === level.nights);
+      assert.ok(w.threatPower > 0);
+    }
+    assert.ok(sim.waveFor(level, level.nights).threatPower > sim.waveFor(level, 1).threatPower);
+  }
+  const kinds = (s) => sim.getWavePreview(s).warnings.map((w) => w.kind);
+  assert.ok(kinds(sim.createBattle(1)).includes('weak'));
+  assert.ok(kinds(rich(1, 2)).includes('air'));
+  assert.ok(kinds(rich(1, 3)).includes('block'));
+  assert.ok(kinds(rich(5, catalog.LEVELS[4].nights)).includes('boss'));
+  let s = ok(sim.buildOnPlot(rich(1), 7, 'owl_tower'));
+  s = ok(sim.buildOnPlot(s, 4, 'thorn_fence'));
+  s = ok(sim.buildOnPlot(s, 3, 'owl_tower'));
+  const p = sim.getWavePreview(s);
+  assert.ok(p.defensePower >= p.threatPower, `${p.defensePower} < ${p.threatPower}`);
+  assert.ok(sim.getWavePreview(s).defensePower > 0);
+});
+await test('daySim: sửa chữa & startNightCombat cho Prompt 3', () => {
+  let s = ok(sim.buildOnPlot(rich(1), 4, 'thorn_fence'));
+  assert.equal(sim.repairPlot(s, 4).error, 'full_hp');
+  s = { ...s, plots: s.plots.map((p, i) => (i === 4 ? { ...p, hp: 10 } : p)) };
+  const r = ok(sim.repairPlot(s, 4));
+  assert.equal(r.plots[4].hp, r.plots[4].maxHp);
+  assert.ok(r.wood < s.wood);
+  assert.equal(sim.startNightCombat(s), null);
+  const setup = sim.startNightCombat(sim.finishDusk(sim.callNightEarly(s)));
+  assert.equal(setup.night, 1);
+  assert.equal(setup.plots[4].id, 'thorn_fence');
+  assert.ok(setup.wave.groups.length);
+});
+await test('storage: trường mới của Prompt 2, save Prompt 1 vẫn đọc được, ?day/?night chỉ đọc', () => {
+  const old = storage.migrate({ version: 1, crowns: 50, seeds: 1, unlockedLevel: 4 });
+  assert.deepEqual([old.crowns, old.unlockedLevel, old.seenStoryChapters, old.dayTutorialDone], [50, 4, undefined, undefined]);
+  const s = storage.migrate({ seenStoryChapters: [1, 1, 'x', 9, 2], dayTutorialDone: true });
+  assert.deepEqual([s.seenStoryChapters, s.dayTutorialDone], [[1, 2], true]);
+  for (const q of ['?day=1', '?day=1&chapter=3', '?night=3']) assert.equal(storage.writeSave(s, q, memory()), false, q);
+});
+
 await server.close();
 console.log(`\n${passed} PASS, ${failed} FAIL`);
 process.exit(failed ? 1 : 0);

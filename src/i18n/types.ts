@@ -1,4 +1,4 @@
-import type { BiomeId, BuildingId, HeroId, ShardId, TribeId } from '../game/types';
+import type { BiomeId, BuildingId, EnemyId, HeroId, ShardId, SynergyId, TribeId } from '../game/types';
 
 export const LOCALES = ['vi', 'en', 'ja', 'ko', 'zh-CN', 'zh-TW', 'th', 'id', 'fr', 'de', 'es', 'pt'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -31,7 +31,51 @@ export type ChapterText = [name: string, weather: string, boss: string, bossDesc
 export type HeroText = [name: string, title: string, bio: string, weapon: string, skill1: string, skill1Desc: string, skill2: string, skill2Desc: string];
 export type BuildingText = [name: string, desc: string, aName: string, aDesc: string, bName: string, bDesc: string];
 export type Pair = [title: string, text: string];
-export type SynergyId = 'shield_blade' | 'scout_snare' | 'honey_wall' | 'oak_alliance';
+export type DayKey =
+  | 'berries'
+  | 'wood'
+  | 'stageNight'
+  | 'synergy'
+  | 'synergyNone'
+  | 'build'
+  | 'upgrade'
+  | 'demolish'
+  | 'evolve'
+  | 'maxed'
+  | 'callNight'
+  | 'courage'
+  | 'innerBuff'
+  | 'outerBuff'
+  | 'radar'
+  | 'north'
+  | 'south'
+  | 'east'
+  | 'west'
+  | 'safe'
+  | 'defense'
+  | 'threat'
+  | 'warnAir'
+  | 'warnBlock'
+  | 'warnBoss'
+  | 'warnWeak'
+  | 'ready'
+  | 'nightReady'
+  | 'nextDawn'
+  | 'rearrange'
+  | 'replay'
+  | 'courageGain'
+  | 'skip'
+  | 'next'
+  | 'start'
+  | 'hintGarden'
+  | 'hintDefense'
+  | 'hintNight'
+  | 'dawnHarvest'
+  | 'notEnough'
+  | 'chooseBuilding'
+  | 'close'
+  | 'castle'
+  | 'lastNight';
 
 export interface Messages {
   ui: UiMessages;
@@ -39,6 +83,8 @@ export interface Messages {
   heroes: Record<HeroId, HeroText>;
   tribes: Record<TribeId, string>;
   synergies: Record<SynergyId, Pair>;
+  day: Record<DayKey, string>;
+  enemies: Record<EnemyId, string>;
   buildings: Record<BuildingId, BuildingText>;
   shards: Record<ShardId, Pair>;
   slides: Record<'sunstone' | 'shatter' | 'ash', Pair>;

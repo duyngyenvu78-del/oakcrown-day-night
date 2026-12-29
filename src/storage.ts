@@ -4,7 +4,7 @@ import type { HeroId, SaveData } from './game/types';
 export const SAVE_KEY = 'oakcrown.save';
 export const SAVE_VERSION = 1;
 /** Các tham số chỉ để xem thử: có mặt một trong số này thì không ghi save. */
-export const PREVIEW_PARAMS = ['lang', 'country', 'chapter', 'tod', 'preview', 'capture'] as const;
+export const PREVIEW_PARAMS = ['lang', 'country', 'chapter', 'tod', 'preview', 'capture', 'day', 'night'] as const;
 
 export const defaultSave = (): SaveData => ({
   version: SAVE_VERSION,
@@ -46,6 +46,8 @@ export function migrate(raw: unknown): SaveData {
     },
   };
   if (manualLocale) out.manualLocale = manualLocale;
+  if (Array.isArray(s.seenStoryChapters)) out.seenStoryChapters = [...new Set(s.seenStoryChapters.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 6))];
+  if (typeof s.dayTutorialDone === 'boolean') out.dayTutorialDone = s.dayTutorialDone;
   if (typeof s.lives === 'number') out.lives = int(s.lives, 0);
   return out;
 }

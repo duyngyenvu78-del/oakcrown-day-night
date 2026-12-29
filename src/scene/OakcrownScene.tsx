@@ -5,11 +5,12 @@ import { sampleAtmosphere } from '../game/timeCycle';
 import type { BiomeId, BuildingId, CaveDir } from '../game/types';
 import { useI18n } from '../i18n';
 import { BIOMES } from './biomes';
+import { createDayLayer, type DayVisual } from './dayLayer';
 import { buildEnvironment } from './environment';
 import { buildWorld, CAVE_DIRS, CAVE_DISTANCE, CAVE_VECTORS, COURT_RADIUS, PLOT_POSITIONS } from './meshes';
 import { createTextures } from './textures';
 
-export type SceneView = 'entry' | 'lobby' | 'stage';
+export type SceneView = 'entry' | 'lobby' | 'stage' | 'day';
 
 export interface SceneProps {
   view: SceneView;
@@ -23,6 +24,11 @@ export interface SceneProps {
   /** vùng màn hình dành cho cảnh (không bị UI che) */
   focusEl: HTMLElement | null;
   onPlot: (index: number) => void;
+  day: DayVisual | null;
+  /** xoay camera nhìn về một cửa hang (radar) */
+  lookDir: { dir: CaveDir; seq: number } | null;
+  /** toạ độ màn hình 8 bãi đất, báo mỗi khi camera đứng yên */
+  onLayout: (plots: { x: number; y: number }[]) => void;
 }
 
 const INTRO_FROM = 0.58;
@@ -50,6 +56,12 @@ const STAGE_POINTS = [
     return [-2.9, 2.9].flatMap((s) => [0, 3].map((y) => new Vector3(x * (CAVE_DISTANCE + 0.3) + z * s, y, z * (CAVE_DISTANCE + 0.3) + x * s)));
   }),
 ];
+// pha ngày: khung sát sân và cửa hang hơn (công trình to hơn), chừa chỗ cho huy hiệu cảnh báo
+const DAY_POINTS = [
+  ...ring(COURT_RADIUS, 0.3, 16),
+  new Vector3(0, 8, 0),
+  ...CAVE_DIRS.flatMap((d) => [0, 6.4].map((y) => new Vector3(CAVE_VECTORS[d][0] * (CAVE_DISTANCE + 0.6), y, CAVE_VECTORS[d][1] * (CAVE_DISTANCE + 0.6)))),
+];
 
 function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial: SceneProps, onLost: (lost: boolean) => void) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -62,6 +74,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
   const tex = createTextures();
   const world = buildWorld(tex);
   scene.add(world.root);
+  const dayLayer = createDayLayer(world, tex);
   const env = buildEnvironment(scene, tex, Math.min(window.innerWidth, window.innerHeight) < 600 ? 1024 : 2048);
 
   let props = initial;
@@ -82,6 +95,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
   let last = performance.now();
   let time = 0;
   let fade = 1;
+  let trunkFade = 1;
   let settledFrames = 0;
 
   const measure = () => {
@@ -102,8 +116,12 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     settledFrames = 0;
   };
 
+  const isPortrait = () => safe.h > safe.w * 0.9;
+  const stageAz = (portrait: boolean) => (portrait ? (props.view === 'day' ? 0.74 : 0.66) : 0.36);
+  const onBoard = () => props.view === 'stage' || props.view === 'day';
+
   const goal = (): Pose => {
-    const portrait = safe.h > safe.w * 0.9;
+    const portrait = isPortrait();
     let az: number;
     let el: number;
     let ty: number;
@@ -117,10 +135,11 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       el = 0.38;
       ty = 5;
     } else {
-      az = (portrait ? 0.66 : 0.36) + Math.max(-0.7, Math.min(0.7, userAz));
-      el = portrait ? 0.98 : 0.8;
+      az = stageAz(portrait) + (props.view === 'day' ? userAz : Math.max(-0.7, Math.min(0.7, userAz)));
+      // pha ngày nhìn dốc hơn để thân sồi không che bãi phía sau
+      el = props.view === 'day' ? (portrait ? 1.1 : 0.94) : portrait ? 0.98 : 0.8;
       ty = 1.5;
-      points = STAGE_POINTS;
+      points = props.view === 'day' ? DAY_POINTS : STAGE_POINTS;
     }
     const tanHalf = Math.tan((FOV * Math.PI) / 360);
     const tanY = (tanHalf * safe.h) / height;
@@ -193,6 +212,8 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       const f = Math.min(1, introAt / INTRO_SECONDS);
       tod = INTRO_FROM + (props.tod - INTRO_FROM) * f * f * (3 - 2 * f);
     } else {
+      // vòng ngày khép kín: từ rạng đông sang bình minh thì không tua ngược qua đêm
+      if (tod - props.tod > 0.6) tod = 0;
       tod += (props.tod - tod) * (motion ? Math.min(1, real * 6) : 1);
     }
 
@@ -203,17 +224,20 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     } else pose = target;
 
     const c = Math.cos(pose.el);
+    const shake = motion ? dayLayer.shake() : 0;
     camera.position.set(pose.tx + Math.sin(pose.az) * c * pose.dist, pose.ty + Math.sin(pose.el) * pose.dist, pose.tz + Math.cos(pose.az) * c * pose.dist);
-    camera.lookAt(pose.tx, pose.ty, pose.tz);
+    camera.lookAt(pose.tx + Math.sin(time * 61) * shake, pose.ty + Math.sin(time * 47) * shake, pose.tz);
     camera.setViewOffset(width, height, pose.ox, pose.oy, width, height);
     camera.updateMatrixWorld();
 
     const atmosphere = sampleAtmosphere(tod);
     renderer.toneMappingExposure = env.update(atmosphere, time, real, pose.dist, motion);
-    const wantFade = props.view === 'stage' ? 0.22 : 1;
+    const wantFade = props.view === 'day' ? 0.3 : onBoard() ? 0.34 : 1;
     fade += (wantFade - fade) * (motion ? Math.min(1, real * 7) : 1);
-    world.castle.setFade(fade);
+    trunkFade += ((props.view === 'day' ? 0.42 : 1) - trunkFade) * (motion ? Math.min(1, real * 7) : 1);
+    world.castle.setFade(fade, trunkFade);
     world.update(time, real, atmosphere.torch, atmosphere.wolfEyes, motion);
+    dayLayer.update(time, real, motion);
     renderer.render(scene, camera);
 
     // trạng thái cho QA tự động
@@ -221,7 +245,9 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     settledFrames = settled ? settledFrames + 1 : 0;
     canvas.dataset.settled = String(settledFrames > 2);
     if (settledFrames === 3) {
-      canvas.dataset.plots = JSON.stringify(props.view === 'stage' ? PLOT_POSITIONS.map(([x, z]) => screenOf(x, 0.45, z)) : []);
+      const plots = onBoard() ? PLOT_POSITIONS.map(([x, z]) => screenOf(x, 0.45, z)) : [];
+      canvas.dataset.plots = JSON.stringify(plots);
+      props.onLayout(plots);
     }
   };
 
@@ -245,6 +271,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     drag.x = e.clientX;
     drag.y = e.clientY;
     if (props.view !== 'entry') {
+      if (drag.moved < 10) return;
       userAz -= (dx / width) * 5;
       if (props.view === 'stage') userAz = Math.max(-0.7, Math.min(0.7, userAz));
       settledFrames = 0;
@@ -254,16 +281,19 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     if (!drag || e.pointerId !== drag.id) return;
     const tap = drag.moved < 10;
     drag = null;
-    if (!tap || props.view !== 'stage') return;
+    if (!tap || !onBoard()) return;
     const rect = canvas.getBoundingClientRect();
     let best = -1;
     let bestD = 34;
     PLOT_POSITIONS.forEach(([x, z], i) => {
-      const p = screenOf(x, 0.45, z);
-      const d = Math.hypot(p.x - (e.clientX - rect.left), p.y - (e.clientY - rect.top));
-      if (d < bestD) {
-        best = i;
-        bestD = d;
+      // công trình cao: chạm vào thân cũng tính là chọn bãi
+      for (const y of props.day?.plots[i] ? [0.45, 1.6] : [0.45]) {
+        const p = screenOf(x, y, z);
+        const d = Math.hypot(p.x - (e.clientX - rect.left), p.y - (e.clientY - rect.top));
+        if (d < bestD) {
+          best = i;
+          bestD = d;
+        }
       }
     });
     if (best >= 0) props.onPlot(best);
@@ -306,7 +336,33 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       env.setBiome(BIOMES[next.biome], first);
     }
     if (first || prev.activeCaves !== next.activeCaves) world.setActiveCaves(next.activeCaves);
-    if (first || prev.selectedPlot !== next.selectedPlot || prev.blueprint !== next.blueprint) world.setPlot(next.selectedPlot, next.blueprint);
+    if (next.view === 'day' && next.day) {
+      if (first || prev.day !== next.day) {
+        const day = next.day;
+        if (prev.view === 'stage') world.setPlot(null, next.blueprint);
+        dayLayer.set(day);
+        world.setAlerts(CAVE_DIRS.filter((d) => day.alerts[d]));
+        world.setRunes([day.selected, day.hint].filter((n): n is number => n !== null));
+        world.faceFox(day.selected === null ? null : PLOT_POSITIONS[day.selected]!);
+      }
+    } else {
+      if (first || prev.view === 'day') {
+        dayLayer.set(null);
+        world.setAlerts(null);
+        world.faceFox(null);
+        world.setRunes([]);
+      }
+      if (first || prev.view !== next.view || prev.selectedPlot !== next.selectedPlot || prev.blueprint !== next.blueprint) world.setPlot(next.selectedPlot, next.blueprint);
+    }
+    if (next.lookDir && next.lookDir.seq !== prev.lookDir?.seq) {
+      const [dx, dz] = CAVE_VECTORS[next.lookDir.dir];
+      // đứng ở phía đối diện cửa hang, lệch nhẹ để thân cây không che
+      userAz = Math.atan2(-dx, -dz) + 0.36 - stageAz(isPortrait());
+      if (pose) {
+        from = pose;
+        progress = 0;
+      }
+    }
     if (!first && prev.focusEl !== next.focusEl) {
       if (prev.focusEl) observer.unobserve(prev.focusEl);
       if (next.focusEl) observer.observe(next.focusEl);
@@ -320,8 +376,11 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       }
     }
     if (!first && (prev.view !== next.view || prev.focusEl !== next.focusEl)) measure();
-    settledFrames = 0;
-    canvas.dataset.settled = 'false';
+    // đồng hồ ban ngày chỉ nhích tod: không tính là cảnh thay đổi
+    if (first || (Object.keys(next) as (keyof SceneProps)[]).some((k) => k !== 'tod' && next[k] !== prev[k])) {
+      settledFrames = 0;
+      canvas.dataset.settled = 'false';
+    }
   };
 
   apply(initial, true);
@@ -375,7 +434,10 @@ export function OakcrownScene(props: SceneProps) {
     };
   }, []);
 
-  useEffect(() => controller.current?.update(props), [props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot]);
+  useEffect(
+    () => controller.current?.update(props),
+    [props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout],
+  );
 
   return (
     <div ref={host} className="scene">

@@ -1,0 +1,401 @@
+// Lõi Pha Ban Ngày: TypeScript thuần, không DOM. Mọi hàm trả state mới, không sửa state cũ.
+import { BUILDINGS, ENEMIES, levelByOrdinal, SYNERGIES } from './catalog';
+import type { BossId, BuildingDef, BuildingId, CaveDir, EnemyId, LevelDef, ResourceId, SynergyId } from './types';
+
+/** Prompt 3 chèn 'night' giữa 'dusk'/'night_ready' và 'dawn' kế tiếp. */
+export type Phase = 'dawn' | 'day' | 'dusk' | 'night_ready';
+export const PLOT_COUNT = 8;
+export const RING_BUFF = 0.15;
+export const DEMOLISH_REFUND = 0.75;
+export const MAX_COURAGE = 0.25;
+/** Cây Sồi cấp mỗi bình minh. */
+export const STIPEND = { gold: 40, wood: 20 } as const;
+
+/** Góc (độ, atan2(z, x)) của 8 bãi đất: 0–3 vòng trong, 4–7 vòng ngoài. */
+export const PLOT_ANGLES = [45, 135, 225, 315, 22.5, 112.5, 202.5, 292.5] as const;
+/** Cặp bãi đủ gần để hợp lực: 4 nan hoa trong–ngoài và 4 cạnh vòng trong. */
+export const ADJACENT: readonly [number, number][] = [[0, 4], [1, 5], [2, 6], [3, 7], [0, 1], [1, 2], [2, 3], [3, 0]];
+const DIR_ANGLE: Record<CaveDir, number> = { east: 0, south: 90, west: 180, north: 270 };
+export const DIRS: readonly CaveDir[] = ['north', 'east', 'south', 'west'];
+
+export const isInner = (plot: number) => plot < 4;
+export const covers = (plot: number, dir: CaveDir) => {
+  const d = Math.abs(PLOT_ANGLES[plot]! - DIR_ANGLE[dir]) % 360;
+  return Math.min(d, 360 - d) <= 70;
+};
+
+export interface Placed {
+  id: BuildingId;
+  level: 1 | 2 | 3;
+  branch?: 'a' | 'b';
+  hp: number;
+  maxHp: number;
+  spentGold: number;
+  spentWood: number;
+}
+
+export interface UndoAction {
+  plot: number;
+  before: Placed | null;
+  gold: number;
+  wood: number;
+}
+
+export interface HarvestEvent {
+  /** -1 = phần Cây Sồi cấp */
+  plot: number;
+  resource: ResourceId;
+  amount: number;
+}
+
+export interface BattleState {
+  phase: Phase;
+  levelNumber: number;
+  chapterIndex: number;
+  nightNumber: number;
+  totalNights: number;
+  gold: number;
+  wood: number;
+  dayElapsed: number;
+  daySoftDuration: number;
+  plots: (Placed | null)[];
+  lastUndoAction?: UndoAction;
+  /** thưởng Dũng Khí, cộng vào bình minh kế tiếp */
+  courageBonusGold: number;
+  harvestEvents: HarvestEvent[];
+}
+
+export type BuildError = 'phase' | 'plot' | 'occupied' | 'empty' | 'locked' | 'gold' | 'wood' | 'max' | 'branch' | 'full_hp';
+export type Result = { ok: true; state: BattleState } | { ok: false; state: BattleState; error: BuildError };
+
+export const buildingDef = (id: BuildingId): BuildingDef => BUILDINGS.find((b) => b.id === id)!;
+export const isUnlocked = (id: BuildingId, chapterIndex: number) => chapterIndex + 1 >= buildingDef(id).unlockChapter;
+
+export function createBattle(levelNumber: number, night = 1): BattleState {
+  const level = levelByOrdinal(levelNumber);
+  const n = Math.min(level.nights, Math.max(1, Math.trunc(night) || 1));
+  return {
+    phase: 'day',
+    levelNumber,
+    chapterIndex: level.chapter - 1,
+    nightNumber: n,
+    totalNights: level.nights,
+    // vào thẳng đêm sau (URL test) được bù tài nguyên của các bình minh đã qua
+    gold: level.startGold + (n - 1) * 90,
+    wood: level.startWood + (n - 1) * 45,
+    dayElapsed: 0,
+    daySoftDuration: 110 + level.chapter * 10,
+    plots: Array.from({ length: PLOT_COUNT }, () => null),
+    courageBonusGold: 0,
+    harvestEvents: [],
+  };
+}
+
+const canAct = (s: BattleState) => s.phase === 'day' || s.phase === 'dawn';
+const fail = (state: BattleState, error: BuildError): Result => ({ ok: false, state, error });
+const withPlot = (s: BattleState, plot: number, value: Placed | null) => s.plots.map((p, i) => (i === plot ? value : p));
+
+/** Buff vòng đất: trong cho kinh tế/miếu, ngoài cho phòng thủ. */
+export function ringBuff(id: BuildingId, plot: number): number {
+  const economic = id === 'berry_garden' || id === 'lumber_mill' || id === 'rune_shrine';
+  return economic === isInner(plot) ? RING_BUFF : 0;
+}
+
+export function tierOf(p: Pick<Placed, 'id' | 'level' | 'branch'>) {
+  const def = buildingDef(p.id);
+  if (p.level === 3) {
+    const br = def.branches[p.branch === 'b' ? 1 : 0];
+    return { cost: br.cost, wood: br.wood, hp: br.hp, stat: br.stat };
+  }
+  const i = p.level - 1;
+  return { cost: def.cost[i]!, wood: def.wood[i]!, hp: def.hp[i]!, stat: def.stat[i]! };
+}
+
+/** Chỉ số thực tế của một công trình trên một bãi (chưa tính hợp lực). */
+export function plotStats(p: Pick<Placed, 'id' | 'level' | 'branch'>, plot: number) {
+  const t = tierOf(p);
+  const buff = ringBuff(p.id, plot);
+  const key = buildingDef(p.id).statKey;
+  return {
+    buffed: buff > 0,
+    hp: Math.round(t.hp * (key === 'income' ? 1 : 1 + buff)),
+    // số lính / giây giữ chân giữ nguyên số nguyên; buff của chúng thể hiện ở máu và sức thủ
+    stat: key === 'block' || key === 'hold' ? t.stat : Math.round(t.stat * (1 + buff)),
+  };
+}
+
+function pay(s: BattleState, cost: number, wood: number): BuildError | null {
+  return s.gold < cost ? 'gold' : s.wood < wood ? 'wood' : null;
+}
+
+export function buildOnPlot(s: BattleState, plot: number, id: BuildingId): Result {
+  if (!canAct(s)) return fail(s, 'phase');
+  if (plot < 0 || plot >= PLOT_COUNT || !Number.isInteger(plot)) return fail(s, 'plot');
+  if (s.plots[plot]) return fail(s, 'occupied');
+  if (!isUnlocked(id, s.chapterIndex)) return fail(s, 'locked');
+  const def = buildingDef(id);
+  const err = pay(s, def.cost[0], def.wood[0]);
+  if (err) return fail(s, err);
+  const hp = plotStats({ id, level: 1 }, plot).hp;
+  const placed: Placed = { id, level: 1, hp, maxHp: hp, spentGold: def.cost[0], spentWood: def.wood[0] };
+  return {
+    ok: true,
+    state: {
+      ...s,
+      gold: s.gold - def.cost[0],
+      wood: s.wood - def.wood[0],
+      plots: withPlot(s, plot, placed),
+      lastUndoAction: { plot, before: null, gold: def.cost[0], wood: def.wood[0] },
+    },
+  };
+}
+
+export function upgradePlot(s: BattleState, plot: number, branch?: 'a' | 'b'): Result {
+  if (!canAct(s)) return fail(s, 'phase');
+  const old = s.plots[plot];
+  if (!old) return fail(s, 'empty');
+  if (old.level === 3) return fail(s, 'max');
+  if (old.level === 2 && !branch) return fail(s, 'branch');
+  const next = { id: old.id, level: (old.level + 1) as 2 | 3, ...(old.level === 2 ? { branch } : {}) };
+  const t = tierOf(next);
+  const err = pay(s, t.cost, t.wood);
+  if (err) return fail(s, err);
+  const hp = plotStats(next, plot).hp;
+  const placed: Placed = { ...next, hp, maxHp: hp, spentGold: old.spentGold + t.cost, spentWood: old.spentWood + t.wood };
+  return {
+    ok: true,
+    state: {
+      ...s,
+      gold: s.gold - t.cost,
+      wood: s.wood - t.wood,
+      plots: withPlot(s, plot, placed),
+      lastUndoAction: { plot, before: old, gold: t.cost, wood: t.wood },
+    },
+  };
+}
+
+export function undoLastBuild(s: BattleState): Result {
+  const u = s.lastUndoAction;
+  if (!canAct(s) || !u) return fail(s, 'phase');
+  return { ok: true, state: { ...s, gold: s.gold + u.gold, wood: s.wood + u.wood, plots: withPlot(s, u.plot, u.before), lastUndoAction: undefined } };
+}
+
+export const demolishRefund = (p: Placed) => ({ gold: Math.floor(p.spentGold * DEMOLISH_REFUND), wood: Math.floor(p.spentWood * DEMOLISH_REFUND) });
+
+export function demolishPlot(s: BattleState, plot: number): Result {
+  if (!canAct(s)) return fail(s, 'phase');
+  const old = s.plots[plot];
+  if (!old) return fail(s, 'empty');
+  const back = demolishRefund(old);
+  return { ok: true, state: { ...s, gold: s.gold + back.gold, wood: s.wood + back.wood, plots: withPlot(s, plot, null), lastUndoAction: undefined } };
+}
+
+/** Hook cho Prompt 3: sửa công trình hư hại, giá gỗ theo phần máu mất (tối đa nửa số gỗ đã bỏ). */
+export function repairPlot(s: BattleState, plot: number): Result {
+  if (!canAct(s)) return fail(s, 'phase');
+  const p = s.plots[plot];
+  if (!p) return fail(s, 'empty');
+  if (p.hp >= p.maxHp) return fail(s, 'full_hp');
+  const cost = Math.max(1, Math.ceil(((p.maxHp - p.hp) / p.maxHp) * Math.max(10, p.spentWood) * 0.5));
+  if (s.wood < cost) return fail(s, 'wood');
+  return { ok: true, state: { ...s, wood: s.wood - cost, plots: withPlot(s, plot, { ...p, hp: p.maxHp }), lastUndoAction: undefined } };
+}
+
+/* ---------- hợp lực ---------- */
+export interface SynergyLink {
+  id: SynergyId;
+  a: number;
+  b: number;
+}
+export interface Synergies {
+  links: SynergyLink[];
+  alliance: boolean;
+  /** cộng thêm cho từng bãi */
+  economy: number[];
+  defense: number[];
+}
+
+export function computeSynergies(plots: BattleState['plots']): Synergies {
+  const links: SynergyLink[] = [];
+  const economy = Array<number>(PLOT_COUNT).fill(0);
+  const defense = Array<number>(PLOT_COUNT).fill(0);
+  for (const [a, b] of ADJACENT) {
+    const pa = plots[a];
+    const pb = plots[b];
+    if (!pa || !pb) continue;
+    const ta = buildingDef(pa.id).tribe;
+    const tb = buildingDef(pb.id).tribe;
+    const def = ta === tb ? SYNERGIES.find((x) => x.id === 'kin')! : SYNERGIES.find((x) => x.tribes.length === 2 && x.tribes.includes(ta) && x.tribes.includes(tb))!;
+    links.push({ id: def.id, a, b });
+    // mỗi bãi chỉ nhận mức cao nhất, không cộng dồn vô hạn
+    for (const i of [a, b]) {
+      economy[i] = Math.max(economy[i]!, def.economy);
+      defense[i] = Math.max(defense[i]!, def.defense);
+    }
+  }
+  const tribes = new Set(plots.flatMap((p) => (p ? [buildingDef(p.id).tribe] : [])));
+  const alliance = tribes.size === 4;
+  if (alliance) {
+    const bonus = SYNERGIES.find((x) => x.id === 'oak_alliance')!;
+    plots.forEach((p, i) => {
+      if (!p) return;
+      economy[i]! += bonus.economy;
+      defense[i]! += bonus.defense;
+    });
+  }
+  return { links, alliance, economy, defense };
+}
+
+/* ---------- thu hoạch & gọi đêm ---------- */
+export function harvestPreview(s: BattleState): HarvestEvent[] {
+  const syn = computeSynergies(s.plots);
+  const events: HarvestEvent[] = [
+    { plot: -1, resource: 'gold', amount: STIPEND.gold },
+    { plot: -1, resource: 'wood', amount: STIPEND.wood },
+  ];
+  s.plots.forEach((p, i) => {
+    const resource = p && buildingDef(p.id).yields;
+    if (p && resource) events.push({ plot: i, resource, amount: Math.round(plotStats(p, i).stat * (1 + syn.economy[i]!)) });
+  });
+  return events;
+}
+
+const sum = (events: HarvestEvent[], r: ResourceId) => events.reduce((n, e) => n + (e.resource === r ? e.amount : 0), 0);
+
+export const savedRatio = (s: BattleState) => Math.min(1, Math.max(0, 1 - s.dayElapsed / s.daySoftDuration));
+export const courageRate = (s: BattleState) => MAX_COURAGE * savedRatio(s);
+export const courageGold = (s: BattleState) => Math.round(sum(harvestPreview(s), 'gold') * courageRate(s));
+
+export function tickDay(s: BattleState, dt: number): BattleState {
+  return s.phase === 'day' && s.dayElapsed < s.daySoftDuration ? { ...s, dayElapsed: Math.min(s.daySoftDuration, s.dayElapsed + dt) } : s;
+}
+
+export function callNightEarly(s: BattleState): BattleState {
+  if (!canAct(s)) return s;
+  return { ...s, phase: 'dusk', courageBonusGold: courageGold(s), lastUndoAction: undefined, harvestEvents: [] };
+}
+
+export const finishDusk = (s: BattleState): BattleState => (s.phase === 'dusk' ? { ...s, phase: 'night_ready' } : s);
+
+/** "Bố trí lại": quay về ban ngày, thưởng chưa nhận bị hủy. */
+export const reopenDay = (s: BattleState): BattleState => (s.phase === 'night_ready' || s.phase === 'dusk' ? { ...s, phase: 'day', courageBonusGold: 0 } : s);
+
+export function runDawnHarvest(s: BattleState): BattleState {
+  if (s.phase !== 'night_ready' || s.nightNumber >= s.totalNights) return s;
+  const harvestEvents = harvestPreview(s);
+  return {
+    ...s,
+    phase: 'dawn',
+    nightNumber: s.nightNumber + 1,
+    gold: s.gold + sum(harvestEvents, 'gold') + s.courageBonusGold,
+    wood: s.wood + sum(harvestEvents, 'wood'),
+    courageBonusGold: 0,
+    dayElapsed: 0,
+    lastUndoAction: undefined,
+    harvestEvents,
+  };
+}
+
+export const startDay = (s: BattleState): BattleState => (s.phase === 'dawn' ? { ...s, phase: 'day' } : s);
+
+/* ---------- dự báo đợt quái ---------- */
+export interface WaveGroup {
+  dir: CaveDir;
+  enemy: EnemyId;
+  count: number;
+}
+export interface Wave {
+  night: number;
+  dirs: CaveDir[];
+  groups: WaveGroup[];
+  boss?: { id: BossId; dir: CaveDir; power: number };
+  threatPower: number;
+}
+
+export function waveFor(level: LevelDef, night: number): Wave {
+  const dirs = level.caves.slice(0, Math.max(1, Math.ceil((level.caves.length * night) / level.nights)));
+  const kinds = level.enemies.slice(0, Math.min(level.enemies.length, night + Math.floor((level.index - 1) / 2)));
+  const groups: WaveGroup[] = kinds.map((enemy, i) => ({
+    enemy,
+    dir: dirs[(i + night - 1) % dirs.length]!,
+    count: Math.max(2, Math.round((2 + night + level.chapter) * (6 / ENEMIES[enemy].power) * (i === 0 ? 1 : 0.8))),
+  }));
+  // mọi cửa đã mở đều có ít nhất một nhóm
+  for (const dir of dirs) {
+    if (!groups.some((g) => g.dir === dir)) groups.push({ dir, enemy: kinds[0]!, count: 1 + night });
+  }
+  const boss = level.boss && night === level.nights ? { id: level.boss, dir: dirs[0]!, power: 30 + level.chapter * 20 } : undefined;
+  const threatPower = groups.reduce((n, g) => n + g.count * ENEMIES[g.enemy].power, boss?.power ?? 0);
+  return { night, dirs, groups, ...(boss ? { boss } : {}), threatPower };
+}
+
+function power(p: Placed, plot: number): number {
+  const def = buildingDef(p.id);
+  const stat = tierOf(p).stat;
+  const hp = tierOf(p).hp;
+  const base =
+    p.id === 'owl_tower' ? stat * 0.9 :
+    p.id === 'thorn_fence' ? hp / 25 + (p.branch === 'b' ? stat * 0.6 : 0) :
+    p.id === 'bear_barracks' ? stat * 6 + hp / 60 :
+    p.id === 'rabbit_trap' ? stat * 5 :
+    p.id === 'rune_shrine' ? stat * 0.8 :
+    p.id === 'berry_garden' && p.branch === 'b' ? 6 :
+    p.id === 'lumber_mill' && p.branch === 'b' ? 6 : 0;
+  return def.statKey === 'income' ? base : base * (1 + ringBuff(p.id, plot));
+}
+
+export type Warning = { kind: 'air' } | { kind: 'block'; dir: CaveDir } | { kind: 'boss' } | { kind: 'weak' } | { kind: 'ready'; dir: CaveDir };
+
+export interface WavePreview extends Wave {
+  defensePower: number;
+  antiAir: number;
+  warnings: Warning[];
+}
+
+export function getWavePreview(s: BattleState, night = s.nightNumber): WavePreview {
+  const wave = waveFor(levelByOrdinal(s.levelNumber), night);
+  const syn = computeSynergies(s.plots);
+  let defense = 0;
+  let antiAir = 0;
+  const blockers = new Set<CaveDir>();
+  s.plots.forEach((p, i) => {
+    if (!p) return;
+    const value = power(p, i) * (1 + syn.defense[i]!);
+    defense += value;
+    if (p.id === 'owl_tower' || (p.id === 'rabbit_trap' && p.branch === 'a')) antiAir += value;
+    if (p.id === 'thorn_fence' || p.id === 'bear_barracks' || p.id === 'rabbit_trap') {
+      for (const dir of DIRS) if (covers(i, dir)) blockers.add(dir);
+    }
+  });
+  const warnings: Warning[] = [];
+  const airThreat = wave.groups.reduce((n, g) => n + (ENEMIES[g.enemy].flying ? g.count * ENEMIES[g.enemy].power : 0), 0);
+  if (airThreat > antiAir) warnings.push({ kind: 'air' });
+  for (const dir of wave.dirs) {
+    if (!blockers.has(dir) && wave.groups.some((g) => g.dir === dir && ENEMIES[g.enemy].charger)) warnings.push({ kind: 'block', dir });
+  }
+  if (wave.boss && defense < wave.threatPower) warnings.push({ kind: 'boss' });
+  else if (defense < wave.threatPower) warnings.push({ kind: 'weak' });
+  for (const dir of wave.dirs) if (blockers.has(dir)) warnings.push({ kind: 'ready', dir });
+  return { ...wave, defensePower: Math.round(defense), antiAir: Math.round(antiAir), warnings };
+}
+
+/* ---------- điểm nối Prompt 3 ---------- */
+export interface NightSetup {
+  levelNumber: number;
+  night: number;
+  plots: BattleState['plots'];
+  synergies: Synergies;
+  wave: Wave;
+}
+
+/** Gói dữ liệu cho combat ban đêm. Chỉ hợp lệ khi Hoàng Hôn đã xong. */
+export function startNightCombat(s: BattleState): NightSetup | null {
+  if (s.phase !== 'night_ready') return null;
+  return {
+    levelNumber: s.levelNumber,
+    night: s.nightNumber,
+    plots: s.plots.map((p) => (p ? { ...p } : null)),
+    synergies: computeSynergies(s.plots),
+    wave: waveFor(levelByOrdinal(s.levelNumber), s.nightNumber),
+  };
+}

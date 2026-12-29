@@ -89,6 +89,30 @@ export const sfx = {
   openBell() {
     [523.25, 659.25, 783.99].forEach((f, i) => tone(f, 0.9, 0.13, 'sine', i * 0.09));
   },
+  stake() {
+    tone(190, 0.14, 0.5, 'triangle', 0, 70);
+    tone(150, 0.12, 0.35, 'triangle', 0.13, 60);
+    hiss(0.12, 0.2, 900, 400);
+  },
+  upgrade() {
+    [392, 493.88, 587.33, 783.99].forEach((f, i) => tone(f, 0.7, 0.12, 'triangle', i * 0.06));
+  },
+  coins() {
+    for (let i = 0; i < 7; i++) tone(1200 + (i % 3) * 260, 0.12, 0.1, 'sine', i * 0.11, 900);
+  },
+  undo() {
+    tone(520, 0.2, 0.2, 'triangle', 0, 220);
+  },
+  error() {
+    tone(160, 0.14, 0.25, 'square', 0, 130);
+    tone(140, 0.16, 0.2, 'square', 0.15, 110);
+  },
+  /** tù và trầm báo hoàng hôn */
+  horn() {
+    tone(110, 1.8, 0.28, 'sawtooth', 0, 104);
+    tone(164.8, 1.8, 0.14, 'sawtooth', 0.05, 156);
+    tone(220, 1.5, 0.08, 'triangle', 0.1, 208);
+  },
   plotBell() {
     tone(988, 0.55, 0.16);
     tone(1480, 0.4, 0.07, 'sine', 0.03);

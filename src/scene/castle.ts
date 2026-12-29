@@ -1,6 +1,6 @@
 // Lâu Đài Cây Sồi Thái Dương.
 import {
-  BoxGeometry, CatmullRomCurve3, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, LatheGeometry, Mesh,
+  BoxGeometry, CatmullRomCurve3, MeshBasicMaterial, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, LatheGeometry, Mesh,
   MeshLambertMaterial, MeshStandardMaterial, OctahedronGeometry, PointLight, Shape, Sprite, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -15,7 +15,7 @@ export interface Castle {
   flames: Mesh[];
   crystal: MeshStandardMaterial;
   /** Làm mờ tán lá khi do thám để không che bãi đất. */
-  setFade(opacity: number): void;
+  setFade(opacity: number, trunk?: number): void;
 }
 
 function tube(points: Vector3[], r0: number, r1: number): BufferGeometry {
@@ -63,7 +63,7 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   const body = new Group(); // thân + rễ, được đặt chạm nền
   const rnd = mulberry32(5);
 
-  const bark = new MeshStandardMaterial({ color: '#8a5c3a', map: tex.bark, roughness: 0.95 });
+  const bark = new MeshStandardMaterial({ color: '#8a5c3a', map: tex.bark, roughness: 0.95, transparent: true });
   const profile = [[0, 0.05], [2.75, 0.05], [2.25, 0.55], [1.8, 1.5], [1.55, 2.9], [1.65, 4.4], [1.95, 5.5], [1.35, 6.4], [0.4, 7.2]];
   const trunkGeo = new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 56);
   const pos = trunkGeo.attributes.position!;
@@ -209,14 +209,31 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
     return l;
   });
 
+  // lượt ghi độ sâu trước: khi mờ, chỉ lớp lá ngoài cùng được trộn màu (không chồng thành đám khói)
+  const depthOnly = new MeshBasicMaterial({ colorWrite: false, transparent: true });
+  const prepass: Mesh[] = [];
+  for (const leaf of [...crown.children] as Mesh[]) {
+    const shadowless = new Mesh(leaf.geometry, depthOnly);
+    shadowless.position.copy(leaf.position);
+    shadowless.renderOrder = 10;
+    shadowless.visible = false;
+    leaf.renderOrder = 11;
+    prepass.push(shadowless);
+  }
+  crown.add(...prepass);
+
   return {
     group, lights, glows, flames, crystal,
-    setFade(opacity) {
-      for (const m of [...leafMats, branchMat]) {
-        m.opacity = opacity;
-        m.depthWrite = opacity > 0.9;
+    setFade(opacity, trunk = 1) {
+      // giữ depthWrite: chỉ lớp ngoài cùng hiện mờ, không chồng thành đám khói
+      for (const m of [...leafMats, branchMat]) m.opacity = opacity;
+      bark.opacity = trunk;
+      const faded = opacity < 0.97;
+      for (const o of crown.children) o.castShadow = opacity > 0.6;
+      for (const o of prepass) {
+        o.visible = faded;
+        o.castShadow = false;
       }
-      crown.traverse((o) => void (o.castShadow = opacity > 0.6));
     },
   };
 }

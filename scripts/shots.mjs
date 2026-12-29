@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 import { openChrome, sleep } from './cdp.mjs';
 
-const OUT = process.env.SHOTS_DIR ?? '/dev/shm/oakcrown-p1';
+const OUT = process.env.SHOTS_DIR ?? '/dev/shm/oakcrown-p2';
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 mkdirSync(OUT, { recursive: true });
 
@@ -49,7 +49,13 @@ const click = async (qa) => {
 const tapPlot = async (i) => {
   const plots = JSON.parse(await chrome.evaluate(`document.querySelector('canvas').dataset.plots`));
   await tap(plots[i].x, plots[i].y);
-  await waitFor(`document.querySelector('.sheet')`, 15000);
+  await waitFor(`document.querySelector('.sheet')`, 30000);
+  await settle();
+};
+// hoàng hôn có thể đã tự xong trong lúc chụp
+const skipDusk = async () => {
+  await chrome.evaluate(`document.querySelector('[data-qa="skip-dusk"]')?.click()`);
+  await waitFor(`document.querySelector('[data-qa="night-card"]')`, 30000);
   await settle();
 };
 const audit = async (name) => {
@@ -64,12 +70,19 @@ const audit = async (name) => {
       if(!scrolls(el)&&(r.left<-1||r.top<-1||r.right>W+1||r.bottom>H+1)) out.push('tràn màn '+label);
       if(el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+2) out.push('cắt chữ '+label);
     }
-    for(const el of root.querySelectorAll('.topbar__title,.logo,.entry__bottom,.picker,.timebar,.toast')){
+    for(const el of root.querySelectorAll('.topbar__title,.logo,.entry__bottom,.picker,.timebar,.toast,.daybar__res,.daybar__tools,.actionbar')){
       if(el.scrollWidth>el.clientWidth+1) out.push('tràn ngang '+el.className);
       if(!el.classList.contains('picker')&&el.scrollHeight>el.clientHeight+3) out.push('tràn dọc '+el.className);
     }
     const t=document.querySelector('.topbar__title');
     if(t){const r=t.getBoundingClientRect(); if(Math.abs(r.x+r.width/2-W/2)>2) out.push('TopBar lệch tâm');}
+    const min=W>=700&&H>=700?52:48;
+    for(const el of document.querySelectorAll('.sheet--day button,.actionbar button')){const r=el.getBoundingClientRect();
+      if(r.width&&(r.height<min-.5||r.width<43.5)) out.push('nút ngày nhỏ '+(el.dataset.qa||'')+' '+Math.round(r.width)+'x'+Math.round(r.height));}
+    const act=document.querySelector('.actionbar__night'); if(act&&act.getBoundingClientRect().height<55.5) out.push('nút Mời Đêm < 56px');
+    // nút chọn nhánh phải thấy trọn mà không cần cuộn
+    for(const el of document.querySelectorAll('.branch__go')){const r=el.getBoundingClientRect(),b=el.closest('.sheet__body').getBoundingClientRect();
+      if(r.bottom>b.bottom+1) out.push('nút nhánh bị khuất '+el.dataset.qa+' '+Math.round(r.bottom-b.bottom)+'px');}
     const s=document.querySelector('.stage-area')?.getBoundingClientRect();
     if(s&&s.height<90) out.push('vùng cảnh quá thấp '+Math.round(s.height));
     const pk=document.querySelector('.picker');
@@ -121,17 +134,28 @@ const scenarios = {
     await shot('390-stage-night');
   },
   async 'sizes'() {
-    for (const [w, h] of [[375, 667], [844, 390], [768, 1024], [1024, 768]]) {
+    for (const [w, h] of [[390, 844], [375, 667], [844, 390], [768, 1024], [1024, 768]]) {
       await resize(w, h);
       await open('?lang=vi');
       await shot(`${w}-entry`);
       await click('enter');
-      await click((await chrome.evaluate(`getComputedStyle(document.querySelector('.picker__phases')).display`)) === 'none' ? 'cycle' : 'phase-day');
       await shot(`${w}-lobby`);
       await click('play');
-      await shot(`${w}-stage`);
+      await shot(`${w}-story`);
+      await click('story-skip');
+      await shot(`${w}-day`);
       await tapPlot(0);
-      await shot(`${w}-sheet`);
+      await shot(`${w}-build`);
+      await click('build');
+      await tapPlot(7);
+      await shot(`${w}-build-tower`);
+      await click('build');
+      await shot(`${w}-day-built`);
+      await click('call-night');
+      await sleep(3500);
+      await shot(`${w}-dusk`);
+      await skipDusk();
+      await shot(`${w}-night`);
     }
   },
   async 'locale-toast'() {
@@ -150,24 +174,100 @@ const scenarios = {
     if (saved.languageMode !== 'manual' || saved.manualLocale !== 'vi') throw new Error('Hoàn tác không khóa ngôn ngữ cũ');
     await chrome.evaluate(`localStorage.clear()`);
   },
+  async 'showcase'() {
+    // [bãi, công trình, cấp, nhánh]
+    const sets = {
+      A: [[0, 'berry_garden', 3, 'a'], [1, 'berry_garden', 3, 'b'], [4, 'owl_tower', 3, 'a'], [5, 'owl_tower', 3, 'b'], [2, 'owl_tower', 1], [3, 'owl_tower', 2], [6, 'berry_garden', 1], [7, 'berry_garden', 2]],
+      B: [[0, 'lumber_mill', 3, 'a'], [1, 'lumber_mill', 3, 'b'], [4, 'thorn_fence', 3, 'a'], [5, 'thorn_fence', 3, 'b'], [2, 'lumber_mill', 1], [3, 'lumber_mill', 2], [6, 'thorn_fence', 1], [7, 'thorn_fence', 2]],
+      C: [[0, 'rune_shrine', 3, 'a'], [1, 'rune_shrine', 3, 'b'], [4, 'bear_barracks', 3, 'a'], [5, 'bear_barracks', 3, 'b'], [2, 'bear_barracks', 1], [3, 'rabbit_trap', 1], [6, 'rabbit_trap', 3, 'a'], [7, 'rabbit_trap', 3, 'b']],
+    };
+    await resize(1024, 768);
+    for (const [name, list] of Object.entries(sets)) {
+      await open('?day=1&chapter=3&capture=1&lang=vi');
+      await chrome.evaluate('window.oakcrownQA.give(3000, 3000)');
+      for (const [plot, id, level, branch] of list) {
+        await tapPlot(plot);
+        await click(`pick-${id}`);
+        await click('build');
+        if (level === 1) continue;
+        await tapPlot(plot);
+        await click('upgrade');
+        if (level === 3) await click(`branch-${branch}`);
+        await click('close-sheet');
+      }
+      await shot(`show-${name}`);
+    }
+    await tapPlot(3);
+    await shot('1024-upgrade-max');
+    await click('close-sheet');
+    await click('synergy');
+    await shot('1024-synergy');
+    await resize(390, 844);
+    await settle();
+    await shot('390-showcase-synergy-panel');
+  },
+  async 'loop'() {
+    await resize(390, 844);
+    await open('?day=1&chapter=3&night=2&capture=1&lang=vi');
+    await chrome.evaluate('window.oakcrownQA.give(400, 300)');
+    for (const [plot, id] of [[0, 'berry_garden'], [1, 'lumber_mill'], [4, 'bear_barracks'], [7, 'owl_tower']]) {
+      await tapPlot(plot);
+      await click(`pick-${id}`);
+      await click('build');
+    }
+    await tapPlot(7);
+    await shot('390-upgrade-lv1');
+    await click('upgrade');
+    await shot('390-upgrade-branches');
+    await click('demolish');
+    await click('undo').catch(() => {});
+    await tapPlot(2);
+    await click('pick-rune_shrine');
+    await shot('390-build-shrine');
+    await click('close-sheet');
+    await click('radar');
+    await shot('390-radar');
+    await click('close-sheet');
+    await click('call-night');
+    await sleep(5500);
+    await shot('390-loop-dusk');
+    await skipDusk();
+    await shot('390-loop-night');
+    await chrome.evaluate(`document.querySelector('[data-qa="next-dawn"]').click()`);
+    await sleep(900);
+    await shot('390-dawn-harvest');
+    await waitFor(`document.querySelector('.actionbar')`, 30000);
+    await settle();
+    await shot('390-day3');
+  },
+  async 'preview'() {
+    await resize(390, 844);
+    await open('?lang=vi&preview=1');
+    await tapPlot(4);
+    await shot('390-preview-sheet');
+  },
   async 'i18n'() {
     await resize(375, 667);
     for (const l of ['vi', 'de', 'ja', 'th']) {
-      await open(`?lang=${l}`);
-      await shot(`375-${l}-entry`);
-      await click('enter');
-      await shot(`375-${l}-lobby`);
-      await click('settings');
-      await shot(`375-${l}-settings`);
-      await click('close');
-      await click('play');
-      await tapPlot(1);
-      await shot(`375-${l}-sheet`);
+      await open(`?day=1&lang=${l}`);
+      await shot(`375-${l}-story`);
+      await click('story-skip');
+      await shot(`375-${l}-day`);
+      await tapPlot(0);
+      await shot(`375-${l}-build`);
+      await click('build');
+      await tapPlot(0);
+      await shot(`375-${l}-upgrade`);
+      await click('upgrade');
+      await shot(`375-${l}-branches`);
+      await click('close-sheet');
+      await click('radar');
+      await shot(`375-${l}-radar`);
+      await click('close-sheet');
+      await click('call-night');
+      await skipDusk();
+      await shot(`375-${l}-night`);
     }
-    await open('?lang=th');
-    await chrome.evaluate(`document.querySelector('.btn--lang').click()`);
-    await sleep(400);
-    await shot('375-language');
   },
 };
 

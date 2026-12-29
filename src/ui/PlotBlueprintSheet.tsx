@@ -10,9 +10,9 @@ export function PlotBlueprintSheet({ plot, building, onBuilding, onClose }: { pl
   const def = BUILDINGS.find((b) => b.id === building)!;
   const [name, desc, aName, aDesc, bName, bDesc] = m.buildings[building];
   const stat = t(STAT_KEY[def.statKey]!);
-  const stats = (cost: number, hp: number, value: number) => (
+  const stats = (cost: number, wood: number, hp: number, value: number) => (
     <dl className="stats">
-      <div><dt>{t('buildCost')}</dt><dd>👑 {cost}</dd></div>
+      <div><dt>{t('buildCost')}</dt><dd>🍓 {cost}{wood > 0 && ` 🪵 ${wood}`}</dd></div>
       <div><dt>{t('statHp')}</dt><dd>{hp}</dd></div>
       <div><dt>{stat}</dt><dd>{value}</dd></div>
     </dl>
@@ -36,7 +36,7 @@ export function PlotBlueprintSheet({ plot, building, onBuilding, onClose }: { pl
         {([0, 1] as const).map((i) => (
           <div className="tier" key={i}>
             <h3>{t(i ? 'lv2' : 'lv1')}</h3>
-            {stats(def.cost[i], def.hp[i], def.stat[i])}
+            {stats(def.cost[i], def.wood[i], def.hp[i], def.stat[i])}
           </div>
         ))}
         <h3 className="sheet__evo">{t('lv3')}</h3>
@@ -46,7 +46,7 @@ export function PlotBlueprintSheet({ plot, building, onBuilding, onClose }: { pl
               <small>{t(br.slot === 'a' ? 'branchA' : 'branchB')}</small>
               <h4>{br.slot === 'a' ? aName : bName}</h4>
               <p>{br.slot === 'a' ? aDesc : bDesc}</p>
-              {stats(br.cost, br.hp, br.stat)}
+              {stats(br.cost, br.wood, br.hp, br.stat)}
             </article>
           ))}
         </div>

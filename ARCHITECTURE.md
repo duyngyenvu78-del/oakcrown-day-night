@@ -22,16 +22,31 @@
 - URL `lang,country,chapter,tod,preview,capture` = phiên chỉ đọc (`writeSave` trả `false`).
 - Đổi `SaveData`: tăng `SAVE_VERSION`, bổ sung `migrate`, thêm test.
 
-## Prompt 2 — Pha Ngày: xây dựng & rẽ nhánh
-- Logic mới ở `game/build.ts` (thuần): `BuildState = { plots: (Placed|null)[8]; crowns; day }`, `Placed = { id: BuildingId; level: 1|2|3; branch?: 'a'|'b'; hp }`.
-- Số liệu lấy từ `BUILDINGS` (`cost`, `hp`, `stat`, `branches`). Chỉ số ô đất = chỉ số `PLOT_POSITIONS` (0–3 vòng trong, 4–7 vòng ngoài).
-- Cảnh: thêm `World.setBuilding(plot, placed)` dùng `createBuilding(id)` (hiện chỉ là bóng phác; thêm biến thể Lv.2/3 A/B).
-- UI: thêm nút Xây/Nâng cấp trong `PlotBlueprintSheet`.
+## Pha Ban Ngày (Prompt 2, đã xong)
+| File | Vai trò |
+|---|---|
+| `game/daySim.ts` | Luật chơi thuần TS: xây, nâng, hoàn tác, tháo, hợp lực, thu hoạch, dự báo quái |
+| `screens/useDayController.ts` | Giữ `BattleState`, đồng hồ, âm thanh, dựng `DayVisual` cho cảnh |
+| `scene/buildings.ts` | 7 công trình × Lv1/2/3A/3B (`createBuildingModel`) |
+| `scene/dayLayer.ts` | Công trình, bóng phác, vòng tầm, đường hợp lực, huy hiệu cửa hang, bụi, hạt thu hoạch, chim |
+| `screens/DayPhaseScreen.tsx`, `ui/*Sheet`, `ui/DayPanels` | Giao diện |
+
+Vòng pha: `day → dusk → night_ready → (runDawnHarvest) → dawn → day`. Thưởng Dũng Khí chỉ cộng lúc bình minh nên "Bố trí lại" không lợi dụng được. `BattleState` chưa lưu xuống `localStorage` (thoát màn là chơi lại).
+
+### `BattleState`
+`phase, levelNumber, chapterIndex, nightNumber, totalNights, gold (Quả Mọng), wood, dayElapsed, daySoftDuration, plots[8], lastUndoAction?, courageBonusGold, harvestEvents[]`.
+`plots[i] = { id, level: 1|2|3, branch?: 'a'|'b', hp, maxHp, spentGold, spentWood } | null`; 0–3 vòng trong, 4–7 vòng ngoài, góc ở `PLOT_ANGLES`.
+
+`?capture=1` (phiên chỉ đọc) mở `window.oakcrownQA.give(gold, wood)` cho script chụp ảnh.
 
 ## Prompt 3 — Pha Đêm: chiến đấu
-- `game/combat/` thuần, bước cố định 1/60 s; `SpatialGrid` (ô 2 đơn vị, phủ bán kính 18) cho truy vấn va chạm/tầm đánh.
-- Quái (`EnemyId`) sinh tại `CAVE_VECTORS[dir] * CAVE_DISTANCE` theo `LevelDef.caves`, đi theo lối mòn vào cổng. Vẽ bằng `InstancedMesh`.
-- Vua Cáo: `createFox` đã tách nhóm; thêm điều khiển chạm và camera bám. `tod` do pha trận điều khiển.
+Điểm nối: `startNightCombat(state: BattleState): NightSetup | null` (chỉ khác `null` khi `phase === 'night_ready'`), trả `{ levelNumber, night, plots (bản sao), synergies, wave }`.
+- Thêm `'night'` vào `Phase`, chèn giữa `night_ready` và `runDawnHarvest`. Nút "Sang Bình Minh" trong `NightReadyCard` hiện đóng vai trận đánh; thay thẻ này bằng combat.
+- Sau trận: ghi `hp` còn lại vào `plots`, gọi `runDawnHarvest`; sửa bằng `repairPlot` (đã có, chưa có nút).
+- `game/combat/` thuần, bước cố định 1/60 s; `SpatialGrid` ô 2 đơn vị, bán kính 18.
+- Quái (`ENEMIES[id]`: `power, flying, charger`) sinh tại `CAVE_VECTORS[dir] * CAVE_DISTANCE` theo `wave.groups` và `wave.boss`. `computeSynergies().defense[i]` là hệ số cộng cho bãi `i`.
+- `defensePower/threatPower` hiện là ước lượng để hiển thị, chưa phải cân bằng combat.
+- Vua Cáo: `createFox` đã tách nhóm, `World.faceFox` đang dùng cho pha ngày.
 
 ## Prompt 4 — Nội dung
 30 `LevelDef`, 6 `BossDef`, 4 `HeroDef` (`skills[].rage`), `SYNERGIES` đã có id và số nền — cân bằng tại `catalog.ts`. Thẻ Cổ Ngữ, Endless, Săn Boss ngày: module mới trong `game/`, seed theo ngày bằng `mulberry32`.
