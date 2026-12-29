@@ -88,6 +88,8 @@ const zhCN: Messages = {
     guide4: '拖动昼夜滑杆，看清狼群的进攻路线。',
     restoring3d: '正在恢复 3D 场景…',
     webglMissing: '此设备无法启动 3D 画面（WebGL）。',
+    rotateTitle: '请横屏游玩',
+    rotateHint: '将手机横过来，双手操控',
   },
   chapters: {
     oak_spring: ['古橡王城', '萤火', '铁牙', '头狼戴着用旧城门锻成的铁颚。', '青苔城门', '熟莓小径', '老橡溪', '古石丘', '铁牙之夜'],

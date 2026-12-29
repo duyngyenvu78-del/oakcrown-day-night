@@ -88,6 +88,8 @@ const de: Messages = {
     guide4: 'Zieh den Tag–Nacht-Regler und studiere den Weg der Wölfe.',
     restoring3d: '3D-Szene wird wiederhergestellt…',
     webglMissing: 'Dieses Gerät kann keine 3D-Grafik (WebGL) starten.',
+    rotateTitle: 'Handy quer halten',
+    rotateHint: 'Ins Querformat drehen und beidhändig spielen',
   },
   chapters: {
     oak_spring: ['Alte Eichenfeste', 'Glühwürmchen', 'Eisenzahn', 'Ein Rudelführer mit Kiefern aus dem alten Tor.', 'Moostor', 'Beerenpfad', 'Eichenbach', 'Steinhügel', 'Nacht des Eisenzahns'],

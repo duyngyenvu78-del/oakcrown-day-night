@@ -88,6 +88,8 @@ const vi: Messages = {
     guide4: 'Kéo thanh Ngày – Đêm để xem trước đường sói tiến vào.',
     restoring3d: 'Đang khôi phục cảnh 3D…',
     webglMissing: 'Thiết bị không mở được đồ họa 3D (WebGL).',
+    rotateTitle: 'Chơi ngang màn hình',
+    rotateHint: 'Xoay ngang điện thoại để điều khiển 2 tay',
   },
   chapters: {
     oak_spring: ['Rừng Sồi Thành Cổ', 'Đom đóm', 'Nanh Sắt', 'Sói đầu đàn mang hàm sắt rèn từ cổng thành cũ.', 'Cổng Rêu', 'Lối Dâu Chín', 'Suối Sồi Già', 'Đồi Đá Cổ', 'Đêm Nanh Sắt'],

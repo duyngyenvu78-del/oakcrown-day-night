@@ -88,6 +88,8 @@ const ko: Messages = {
     guide4: '낮–밤 막대를 끌어 늑대의 진로를 살펴보세요.',
     restoring3d: '3D 장면 복구 중…',
     webglMissing: '이 기기에서는 3D(WebGL)를 시작할 수 없어요.',
+    rotateTitle: '휴대폰을 가로로',
+    rotateHint: '가로로 돌려 두 손으로 조작하세요',
   },
   chapters: {
     oak_spring: ['옛 참나무 성', '반딧불', '쇠송곳니', '옛 성문을 벼려 만든 턱을 지닌 우두머리.', '이끼 성문', '익은 딸기길', '늙은 참나무 개울', '옛 돌 언덕', '쇠송곳니의 밤'],

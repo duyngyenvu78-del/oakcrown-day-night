@@ -88,6 +88,8 @@ const zhTW: Messages = {
     guide4: '拖曳晝夜滑桿，看清狼群的進攻路線。',
     restoring3d: '正在復原 3D 場景…',
     webglMissing: '此裝置無法啟動 3D 畫面（WebGL）。',
+    rotateTitle: '請橫向遊玩',
+    rotateHint: '將手機橫放，雙手操控',
   },
   chapters: {
     oak_spring: ['古橡王城', '螢火', '鐵牙', '頭狼戴著用舊城門鍛成的鐵顎。', '青苔城門', '熟莓小徑', '老橡溪', '古石丘', '鐵牙之夜'],

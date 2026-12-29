@@ -88,6 +88,8 @@ const pt: Messages = {
     guide4: 'Arraste dia–noite para estudar o caminho dos lobos.',
     restoring3d: 'Restaurando a cena 3D…',
     webglMissing: 'Este aparelho não consegue iniciar gráficos 3D (WebGL).',
+    rotateTitle: 'Vire o celular',
+    rotateHint: 'Deite o aparelho para jogar com as duas mãos',
   },
   chapters: {
     oak_spring: ['Cidadela do Velho Carvalho', 'Vaga-lumes', 'Presa de Ferro', 'Um líder de alcateia com mandíbulas do antigo portão.', 'Portão musgoso', 'Trilha das amoras', 'Riacho do carvalho', 'Colina de pedra', 'Noite da Presa'],

@@ -130,7 +130,13 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
 
   const follow = { x: 0, z: 3 };
   const NIGHT_AZ = 0.36;
+  /** khung ngang: toàn chiến trường đứng yên, đủ 4 cửa hang, chừa thanh HUD trên */
+  const nightBoard = (): Pose => {
+    const top = Math.min(64, height * 0.15);
+    return fit(NIGHT_AZ, 0.92, 1.5, DAY_POINTS, { x: width * 0.02, y: top, w: width * 0.96, h: height - top - 8 });
+  };
   const nightPose = (): Pose => {
+    if (width > height) return nightBoard();
     const portrait = height > width;
     const el = portrait ? 1.0 : 0.9;
     const tanHalf = Math.tan((FOV * Math.PI) / 360);
@@ -161,9 +167,14 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       ty = 1.5;
       points = props.view === 'day' ? DAY_POINTS : STAGE_POINTS;
     }
+    return fit(az, el, ty, points, safe);
+  };
+
+  /** camera vừa khít các điểm vào một vùng màn hình */
+  const fit = (az: number, el: number, ty: number, points: Vector3[], area: typeof safe): Pose => {
     const tanHalf = Math.tan((FOV * Math.PI) / 360);
-    const tanY = (tanHalf * safe.h) / height;
-    const tanX = (tanHalf * safe.w) / height;
+    const tanY = (tanHalf * area.h) / height;
+    const tanX = (tanHalf * area.w) / height;
     const dir = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
     const forward = dir.clone().negate();
     const right = forward.clone().cross(new Vector3(0, 1, 0)).normalize();
@@ -199,8 +210,8 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     const scale = height / 2 / tanHalf;
     return {
       az, el, dist: dist * 1.02, tx: target.x, ty: target.y, tz: target.z,
-      ox: width / 2 + ((minX + maxX) / 2) * scale - (safe.x + safe.w / 2),
-      oy: height / 2 - ((minY + maxY) / 2) * scale - (safe.y + safe.h / 2),
+      ox: width / 2 + ((minX + maxX) / 2) * scale - (area.x + area.w / 2),
+      oy: height / 2 - ((minY + maxY) / 2) * scale - (area.y + area.h / 2),
     };
   };
 
@@ -226,7 +237,8 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       const p = screenOf(e.x, 1, e.z);
       if (p.x > 0 && p.x < width && p.y > 60 && p.y < height - 40) continue;
       const x = Math.max(26, Math.min(width - 26, p.x));
-      const y = Math.max(96, Math.min(height - 200, p.y));
+      const wide = width > height;
+      const y = Math.max(wide ? 70 : 96, Math.min(height - (wide ? (x > width - 240 ? 240 : 40) : 200), p.y));
       out.push({ x, y, angle: Math.atan2(p.y - y, p.x - x), icon: MARK_ICON[e.kind as 'boar' | 'smoke_marten'] ?? '👑' });
     }
     return out;

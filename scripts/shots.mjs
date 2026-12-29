@@ -1,11 +1,11 @@
-// Chụp QA các màn hình và kiểm bố cục. Ảnh ghi vào /dev/shm/oakcrown-p1 (xem xong thì xóa).
+// Chụp QA các màn hình và kiểm bố cục. Ảnh ghi vào /dev/shm/oakcrown-land (xem xong thì xóa).
 //   node scripts/shots.mjs            (ONLY=regex để lọc)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 import { openChrome, sleep } from './cdp.mjs';
 
-const OUT = process.env.SHOTS_DIR ?? '/dev/shm/oakcrown-p4';
+const OUT = process.env.SHOTS_DIR ?? '/dev/shm/oakcrown-land';
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 mkdirSync(OUT, { recursive: true });
 
@@ -31,8 +31,9 @@ const settle = async () => {
   await waitFor(`document.querySelector('canvas')?.dataset.settled === 'true'`);
   await sleep(250);
 };
-const open = async (query) => {
-  await chrome.send('Page.navigate', { url: base + query });
+const open = async (query, { rotate = false } = {}) => {
+  const bypass = rotate ? '' : `${query.includes('?') ? '&' : '?'}allowPortrait=1`;
+  await chrome.send('Page.navigate', { url: base + query + bypass });
   await sleep(300);
   await settle();
 };
@@ -64,10 +65,15 @@ const audit = async (name) => {
       if(!scrolls(el)&&(r.left<-1||r.top<-1||r.right>W+1||r.bottom>H+1)) out.push('tràn màn '+label);
       if(el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+2) out.push('cắt chữ '+label);
     }
-    for(const el of root.querySelectorAll('.topbar__title,.logo,.entry__bottom,.picker,.timebar,.toast,.daybar__res,.daybar__tools,.actionbar,.nightbar,.nighthud__pad')){
+    for(const el of root.querySelectorAll('.topbar__title,.logo,.entry__bottom,.picker,.timebar,.toast,.daybar__res,.daybar__tools,.actionbar,.nightbar')){
       if(el.scrollWidth>el.clientWidth+1) out.push('tràn ngang '+el.className);
       if(!el.classList.contains('picker')&&el.scrollHeight>el.clientHeight+3) out.push('tràn dọc '+el.className);
     }
+    const boxes=[...document.querySelectorAll('.skill,[data-qa="pause"],.rage')].map(e=>[e.dataset.qa||'rage',e.getBoundingClientRect()]);
+    for(let i=0;i<boxes.length;i++) for(let j=i+1;j<boxes.length;j++){const [a,r]=boxes[i],[b,q]=boxes[j];
+      if(r.left<q.right-1&&q.left<r.right-1&&r.top<q.bottom-1&&q.top<r.bottom-1) out.push('chồng nút '+a+'/'+b);}
+    if(W>H&&H<=500&&!document.querySelector('.modal')) for(const el of document.querySelectorAll('.topbar,.daybar')){
+      const h=el.getBoundingClientRect().height; if(h>48.5) out.push('TopBar cao '+Math.round(h));}
     const t=document.querySelector('.topbar__title');
     if(t){const r=t.getBoundingClientRect(); if(Math.abs(r.x+r.width/2-W/2)>2) out.push('TopBar lệch tâm');}
     const min=W>=700&&H>=700?52:48;
@@ -140,7 +146,143 @@ const night = async (query, seconds, lang = 'vi', hero) => {
 };
 const keepAlive = 's.castleHp=s.castleMax; s.hero.hp=s.hero.maxHp;';
 
+const SIZES = [[667, 375], [844, 390], [932, 430], [1024, 768], [1280, 720]];
+
+/** đủ màn hình chính ở một cỡ ngang */
+const tour = async (w, h, lang = 'vi') => {
+  const n = (x) => `${w}-${lang}-${x}`;
+  await resize(w, h);
+  await seed(null);
+  await open(`?lang=${lang}&tod=0.6`);
+  await shot(n('entry-dusk'));
+  await open(`?lang=${lang}`);
+  await shot(n('entry'));
+  await seed(fullSave);
+  await open(`?lang=${lang}&chapter=5`);
+  await shot(n('lobby'));
+  await click('hero');
+  await shot(n('hero'));
+  await click('close');
+  await click('codex');
+  await shot(n('codex'));
+  await click('close');
+  await seed(null);
+  await open(`?day=1&capture=1&lang=${lang}`);
+  await shot(n('story'));
+  await click('story-skip');
+  await shot(n('day'));
+  await chrome.evaluate('window.oakcrownQA.give(500, 500)');
+  await tapPlot(7);
+  await shot(n('build'));
+  await click('build');
+  await tapPlot(7);
+  await shot(n('upgrade'));
+  await click('upgrade');
+  await shot(n('branches'));
+  if (!(await chrome.evaluate(`!!document.querySelector('[data-qa="branch-a"]')`))) throw new Error('chưa mở được hai nhánh A/B');
+  await click('close-sheet');
+  await open(`?lang=${lang}&runes=1`);
+  await shot(n('runes'));
+  for (const b of [5, 6]) {
+    await openNight(`boss=${b}`, lang);
+    await until('s.boss&&s.boss.alive', { keep: true });
+    await qa(`for(let i=0;i<30;i++){${keepAlive.replace(/s\./g, 'r.state.')} r.qaStep(0.1)}`);
+    await sleep(1600);
+    await shot(n(`boss${b}`));
+  }
+};
+
 const scenarios = {
+  async 'land-667'() {
+    await tour(667, 375);
+  },
+  async 'land-844'() {
+    await tour(844, 390);
+  },
+  async 'land-932'() {
+    await tour(932, 430);
+  },
+  async 'land-1024'() {
+    await tour(1024, 768);
+  },
+  async 'land-1280'() {
+    await tour(1280, 720);
+  },
+  async 'land-rotate'() {
+    await resize(390, 844);
+    await open('?lang=vi', { rotate: true });
+    await waitFor(`document.querySelector('.rotate')`, 5000);
+    await shot('390-rotate');
+    await resize(844, 390);
+    await waitFor(`!document.querySelector('.rotate')`, 5000);
+    await resize(768, 1024);
+    await waitFor(`!document.querySelector('.rotate')`, 5000);
+    await settle();
+    await shot('768-ipad-portrait');
+    await resize(390, 844);
+    await open('?lang=vi');
+    if (await chrome.evaluate(`!!document.querySelector('.rotate')`)) throw new Error('allowPortrait=1 vẫn bị chặn');
+    await shot('390-allow-portrait');
+    // xoay dọc giữa trận thì tạm dừng
+    await resize(844, 390);
+    await open('?night=1&lang=vi', { rotate: true });
+    await waitFor(`document.querySelector('.nighthud')`, 30000);
+    await resize(390, 844);
+    await waitFor(`document.querySelector('.rotate') && document.querySelector('[data-qa="popup-pause"]')`, 10000);
+    await resize(844, 390);
+    await waitFor(`!document.querySelector('.rotate') && document.querySelector('[data-qa="popup-pause"]')`, 10000);
+  },
+  async 'land-i18n'() {
+    await resize(375, 667);
+    for (const l of ['de', 'ja', 'th']) {
+      await open(`?lang=${l}`, { rotate: true });
+      await shot(`390-rotate-${l}`);
+    }
+    await resize(667, 375);
+    for (const l of ['de', 'ja', 'th']) await tour(667, 375, l);
+  },
+  async 'land-popups'() {
+    for (const l of ['vi', 'de', 'ja', 'th']) {
+      await resize(667, 375);
+      await seed(fullSave);
+      await open(`?lang=${l}`);
+      for (const id of ['guide', 'language']) {
+        await chrome.evaluate(`document.querySelector('.entry__tools ${id === 'guide' ? 'button:last-child' : '.btn--lang'}').click()`);
+        await sleep(400);
+        await shot(`667-${l}-${id}`);
+        await click('close');
+      }
+      await open(`?lang=${l}&chapter=2`);
+      await click('settings');
+      await shot(`667-${l}-settings`);
+      await click('close');
+      for (const mode of ['endless', 'daily']) {
+        await open(`?lang=${l}&mode=${mode}`);
+        await shot(`667-${l}-${mode}`);
+      }
+      await openNight('night=1&level=5&night=4&hero=mien_lac', l);
+      await until(`s.boss&&s.boss.alive`, { hero: [3, -5], keep: true });
+      await qa(`r.paused=false`);
+      await click('pause');
+      await shot(`667-${l}-pause`);
+      await click('resume');
+      await qa(`r.state.castleHp=0; r.state.result='lost'; r.paused=false`);
+      await waitFor(`document.querySelector('[data-qa="popup-defeat"]')`, 30000);
+      await settle();
+      await shot(`667-${l}-defeat`);
+      await click('retry');
+      await waitFor(`!document.querySelector('[data-qa="popup-defeat"]') && window.oakcrownQA.runner().state.result==='running'`, 20000);
+      await qa(`for(const e of r.state.enemies){e.alive=false;e.hp=0;e.spawnAt=-1}; r.paused=false`);
+      await waitFor(`document.querySelector('[data-qa="popup-victory"]')`, 40000);
+      await settle();
+      await shot(`667-${l}-victory`);
+      if (await chrome.evaluate(`!!document.querySelector('[data-qa="story-skip"]')`)) {
+        await click('story-skip');
+        await shot(`667-${l}-victory-card`);
+      }
+    }
+    await seed(null);
+  },
   async 'p4-lobby'() {
     await resize(390, 844);
     await seed(fullSave);
@@ -351,7 +493,8 @@ const scenarios = {
     await shot('390-stag');
   },
   async 'flow'() {
-    await resize(390, 844);
+    await resize(844, 390);
+    await seed(null);
     await open('?day=1&capture=1&lang=vi');
     await click('story-skip');
     for (const [plot, id] of [[7, 'thorn_fence'], [3, 'owl_tower'], [0, 'berry_garden']]) {
@@ -369,16 +512,16 @@ const scenarios = {
     await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyD', key: 'd' });
     const after = await chrome.evaluate(`window.oakcrownQA.runner().state.hero.x`);
     if (!(after > before + 0.3)) throw new Error(`phím D không di chuyển: ${before} -> ${after}`);
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 90, y: 640 }] });
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 90, y: 585 }] });
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 150, y: 280 }] });
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 150, y: 225 }] });
     await sleep(1500);
-    await shot('390-flow-joystick');
+    await shot('844-flow-joystick');
     const z = await chrome.evaluate(`window.oakcrownQA.runner().state.hero.z`);
     await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     if (!(z < 5.6)) throw new Error(`joystick không di chuyển: z=${z}`);
     await chrome.evaluate(`(()=>{const s=window.oakcrownQA.runner().state; for(const e of s.enemies){e.alive=false;e.hp=0;e.spawnAt=-1}})()`);
     await waitFor(`document.querySelector('.daybar') && document.querySelector('.banner')`, 40000);
-    await shot('390-flow-dawn');
+    await shot('844-flow-dawn');
   },
   async 'repair'() {
     await resize(375, 667);

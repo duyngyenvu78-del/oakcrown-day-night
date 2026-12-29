@@ -29,6 +29,7 @@ import { LocaleToast } from './ui/LocaleToast';
 import { PrivacyModal } from './ui/PrivacyModal';
 import { SettingsModal } from './ui/SettingsModal';
 import { ModeModal } from './ui/ModeModal';
+import { RotateOverlay, useRotateNeeded } from './ui/RotateOverlay';
 import { RuneChoiceModal } from './ui/RuneChoiceModal';
 import { StorySlideModal } from './ui/StorySlideModal';
 
@@ -101,9 +102,10 @@ export function App() {
   const storyRef = useRef(false);
   storyRef.current = !!story;
   const hero: HeroId = params.hero ?? save.selectedHero;
+  const rotate = useRotateNeeded();
   const day = useDayController({
     active: view === 'day',
-    paused: modal !== null || storyRef.current,
+    paused: modal !== null || storyRef.current || rotate,
     initial: () => {
       if (params.boss) return demoBattle(levelNo, levelByOrdinal(levelNo).nights);
       if (params.combat) return demoBattle(levelNo, params.night);
@@ -127,6 +129,10 @@ export function App() {
     [update],
   );
 
+  // xoay dọc giữa trận: tạm dừng, xoay lại thì người chơi tự bấm tiếp
+  useEffect(() => {
+    if (rotate && fighting && !night.popup) night.pause();
+  }, [rotate, fighting, night.popup, night.pause]);
   useEffect(() => installAudioUnlock(), []);
   useEffect(() => setSoundEnabled(save.settings.sound), [save.settings.sound]);
   // mở hộp thoại giữa trận thì tạm dừng
@@ -325,6 +331,7 @@ export function App() {
         />
       )}
       <LocaleToast />
+      {rotate && <RotateOverlay />}
     </I18nProvider>
   );
 }

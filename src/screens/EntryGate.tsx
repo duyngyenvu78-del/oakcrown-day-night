@@ -17,7 +17,7 @@ export function EntryGate({ focusRef, continueChapter, sound, onSound, onEnter, 
   return (
     <div className="entry">
       <nav className="entry__tools">
-        <button className="btn btn--icon" onClick={onSound} aria-pressed={sound} aria-label={t('sound')}>{sound ? '🔊' : '🔇'}</button>
+        <button className="btn btn--icon btn--sound" onClick={onSound} aria-pressed={sound} aria-label={t('sound')}>{sound ? '🔊' : '🔇'}</button>
         <button className="btn btn--icon btn--lang" onClick={() => onModal('language')} aria-label={t('language')}>
           🌐<small>{locale.startsWith('zh') ? locale.slice(3) : locale.toUpperCase()}</small>
         </button>

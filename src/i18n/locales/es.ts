@@ -88,6 +88,8 @@ const es: Messages = {
     guide4: 'Desliza día–noche para estudiar por dónde llegan los lobos.',
     restoring3d: 'Restaurando la escena 3D…',
     webglMissing: 'Este dispositivo no puede iniciar gráficos 3D (WebGL).',
+    rotateTitle: 'Gira tu teléfono',
+    rotateHint: 'Ponlo en horizontal para jugar a dos manos',
   },
   chapters: {
     oak_spring: ['Ciudadela del Viejo Roble', 'Luciérnagas', 'Colmillo de Hierro', 'Un líder de manada con fauces forjadas del viejo portón.', 'Puerta musgosa', 'Senda de bayas', 'Arroyo del roble', 'Colina de piedra', 'Noche del Colmillo'],

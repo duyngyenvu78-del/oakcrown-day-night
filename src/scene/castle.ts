@@ -1,7 +1,7 @@
 // Lâu Đài Cây Sồi Thái Dương.
 import {
   BoxGeometry, CatmullRomCurve3, MeshBasicMaterial, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, LatheGeometry, Mesh,
-  MeshLambertMaterial, MeshStandardMaterial, OctahedronGeometry, PointLight, Shape, Sprite, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry,
+  MeshLambertMaterial, MeshStandardMaterial, OctahedronGeometry, PointLight, Shape, Sprite, TubeGeometry, Vector2, Vector3, type BufferGeometry,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SHARDS } from '../game/catalog';
@@ -190,15 +190,43 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
     group.add(step);
   }
 
-  // cửa sổ sáng đèn
-  const windowMat = basic('#ffd27a');
-  for (const [a, y] of [[0.55, 4.1], [2.6, 3.6], [1.35, 4.9], [-0.9, 4.4]] as const) {
-    const w = mesh(new CylinderGeometry(0.24, 0.24, 0.18, 14), windowMat, Math.cos(a) * 1.8, groundY + y, Math.sin(a) * 1.8, false);
-    w.lookAt(0, groundY + y, 0);
-    w.rotateX(Math.PI / 2);
-    const rim = mesh(new TorusGeometry(0.27, 0.07, 6, 16), wood, w.position.x * 1.05, w.position.y, w.position.z * 1.05);
-    rim.lookAt(w.position.x * 2, w.position.y, w.position.z * 2);
-    group.add(w, rim);
+  const cap = lambert('#4a2d18');
+
+  // cửa sổ vòm gỗ tối, khung chữ thập, đèn hổ phách sâu bên trong.
+  // So le độ cao và cách nhau hơn 90° để không bao giờ thành một cặp "mắt".
+  const arch = (w: number, h: number, hole?: number) => {
+    const path = (shape: Shape, hw: number, hh: number) => {
+      shape.moveTo(-hw, -hh);
+      shape.lineTo(hw, -hh);
+      shape.lineTo(hw, hh - hw);
+      shape.absarc(0, hh - hw, hw, 0, Math.PI, false);
+      shape.lineTo(-hw, -hh);
+      return shape;
+    };
+    const shape = path(new Shape(), w / 2, h / 2);
+    if (hole) shape.holes.push(path(new Shape(), w / 2 - hole, h / 2 - hole));
+    return shape;
+  };
+  const frameGeo = new ExtrudeGeometry(arch(0.62, 0.92, 0.1), { depth: 0.2, bevelEnabled: false });
+  const backGeo = new ExtrudeGeometry(arch(0.52, 0.82), { depth: 0.5, bevelEnabled: false });
+  const dark = basic('#24140c');
+  const amber = basic('#b96a22');
+  const flameGlow = basic('#ffc46a');
+  for (const [a, y, r] of [[0.75, 4.35, 1.82], [2.55, 2.95, 1.7], [-0.95, 3.7, 1.74], [-2.55, 4.75, 1.9]] as const) {
+    const w = new Group();
+    w.add(mesh(backGeo, dark, 0, 0, -0.48, false));
+    w.add(mesh(new ExtrudeGeometry(arch(0.3, 0.46), { depth: 0.01, bevelEnabled: false }), amber, 0, -0.06, 0.03, false));
+    w.add(mesh(new CylinderGeometry(0.07, 0.07, 0.02, 10).rotateX(Math.PI / 2), flameGlow, 0, -0.14, 0.045, false));
+    w.add(mesh(frameGeo, wood, 0, 0, -0.02));
+    w.add(mesh(new BoxGeometry(0.05, 0.82, 0.05), wood, 0, 0, 0.13, false));
+    w.add(mesh(new BoxGeometry(0.52, 0.05, 0.05), wood, 0, 0.02, 0.13, false));
+    w.add(mesh(new BoxGeometry(0.78, 0.09, 0.3), wood, 0, -0.5, 0.12));
+    const roof = mesh(new ConeGeometry(0.5, 0.3, 4).rotateY(Math.PI / 4), cap, 0, 0.64, 0.05);
+    roof.scale.z = 0.55;
+    w.add(roof);
+    w.position.set(Math.cos(a) * r, groundY + y, Math.sin(a) * r);
+    w.rotation.y = Math.PI / 2 - a;
+    group.add(w);
   }
 
   // 4 lồng đèn treo dưới cành
@@ -206,7 +234,6 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   const flames: Mesh[] = [];
   const limbMat = new MeshLambertMaterial({ color: '#7a4f31', map: tex.bark, transparent: true });
   const chain = lambert('#2e2118');
-  const cap = lambert('#4a2d18');
   const lanternMat = tint.lambert((b) => b.lantern, { emissive: '#ff9a20', emissiveIntensity: 0.75 });
   for (const [x, z] of [[3.5, 2.2], [-3.5, 2.2], [3.4, -2.4], [-3.4, -2.4]] as const) {
     branch([x, 5.6, z], 0.3, group, limbMat);

@@ -129,21 +129,6 @@ h1, h2, h3, h4, .topbar__title strong { font-family: var(--font-head); line-heig
 .dock__item small { font-size: 0.74em; font-weight: 700; }
 .dock__play { min-height: calc(var(--tap-main) + 8px); border-radius: 20px; }
 
-/* ngang: panel gỗ–kính sát mép phải */
-@media (orientation: landscape) and (min-width: 700px) {
-  .lobby { grid-template: 'top top' auto 'view picker' 1fr 'dock picker' auto / minmax(0, 1fr) clamp(280px, 33vw, 370px); }
-  .picker { justify-self: stretch; width: auto; min-height: 0; overflow-y: auto; touch-action: pan-y; justify-content: safe center; padding: 10px; border-radius: 20px; background: var(--glass); border: 2px solid var(--edge); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-  .picker__chapters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .picker__phases { display: block; }
-  .topbar__cycle { display: none; }
-}
-@media (orientation: landscape) and (min-width: 900px) and (min-height: 600px) {
-  .picker { gap: 16px; padding: 16px; }
-  .picker__chapters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .chapter { min-height: 74px; }
-  .chapter small { display: block; font-size: 0.72em; line-height: 1.2; }
-  .level { min-height: 64px; flex-direction: column; gap: 0; padding: 2px; }
-}
 
 /* ---------- Do thám ---------- */
 .stage { height: 100%; display: grid; grid-template: 'top' auto 'view' 1fr 'sheet' auto 'time' auto / minmax(0, 1fr); gap: var(--gap); }
@@ -184,29 +169,7 @@ h1, h2, h3, h4, .topbar__title strong { font-family: var(--font-head); line-heig
 .branch .stats { grid-template-columns: 1fr; }
 .branch .stats div { flex-direction: row; align-items: center; gap: 6px; }
 
-@media (orientation: landscape) and (min-width: 700px) {
-  .stage { grid-template: 'top top' auto 'view view' 1fr 'time time' auto / minmax(0, 1fr) auto; }
-  .stage--sheet { grid-template: 'top top' auto 'view sheet' 1fr 'time sheet' auto / minmax(0, 1fr) clamp(300px, 46vw, 448px); }
-  .sheet { justify-self: stretch; width: auto; height: auto; min-height: 0; }
-}
 
-/* ---------- ngang thấp ---------- */
-@media (orientation: landscape) and (max-height: 500px) {
-  .entry { grid-template: 'logo tools' auto 'logo view' 1fr 'bottom view' auto / minmax(0, 20rem) minmax(0, 1fr); column-gap: 16px; }
-  .logo { justify-self: stretch; align-self: start; }
-  .logo__name { font-size: 26px; }
-  .entry__bottom { justify-self: stretch; width: auto; gap: 6px; }
-  .topbar__title { flex-direction: row; gap: 8px; }
-  .topbar__side { flex-wrap: nowrap; }
-  .picker { gap: 6px; padding: 8px; }
-  .picker__name { display: none; }
-  .hint { display: none; }
-  .dock__item { flex-direction: row; gap: 4px; min-height: var(--tap); }
-  .dock__play { min-height: var(--tap-main); }
-  .timebar { flex-direction: row; align-items: center; width: min(100%, 44rem); padding: 4px 10px; gap: 10px; }
-  .timebar .phases { flex: none; grid-template-columns: repeat(3, auto); }
-  .stage--sheet .timebar { flex-direction: column; gap: 0; }
-}
 
 /* ---------- modal & toast ---------- */
 .modal { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(14, 9, 20, 0.62); padding: calc(var(--sat) + 10px) calc(var(--sar) + 10px) calc(var(--sab) + 10px) calc(var(--sal) + 10px); animation: fade 0.18s ease-out; }
@@ -319,22 +282,6 @@ h1, h2, h3, h4, .topbar__title strong { font-family: var(--font-head); line-heig
 .story__dots { text-align: center; color: #a8742f; }
 .story .sheet__demolish { min-width: 6.5em; }
 
-@media (min-width: 900px) and (orientation: landscape) {
-  .daybar { grid-template: 'back res title tools gear' / var(--tap) minmax(0, 1fr) minmax(16rem, auto) minmax(0, 1fr) var(--tap); }
-}
-@media (orientation: landscape) and (min-width: 700px) {
-  .day--sheet { grid-template: 'top top' auto 'view sheet' 1fr 'bar sheet' auto / minmax(0, 1fr) clamp(300px, 40vw, 440px); }
-  .day > .sheet { justify-self: stretch; width: auto; max-height: none; min-height: 0; align-self: stretch; }
-  .day > .sheet .sheet__body { flex: 1; }
-}
-/* ngang thấp: một hàng trên cùng, bảng cuộn được */
-@media (orientation: landscape) and (max-height: 500px) {
-  .daybar { grid-template: 'back res title tools gear' / var(--tap) minmax(0, 1fr) auto minmax(0, 1fr) var(--tap); }
-  .daybar__title { flex-direction: row; gap: 8px; align-items: center; }
-  .day--sheet { grid-template: 'top top' auto 'view sheet' 1fr / minmax(0, 1fr) clamp(300px, 46vw, 400px); }
-  .day > .sheet { gap: 4px; padding: 6px; }
-  .sheet--day .sheet__desc { display: none; }
-}
 
 /* màn thấp: nhường chỗ cho hai thẻ nhánh và nút tháo dỡ */
 @media (orientation: portrait) and (max-height: 720px) {
@@ -372,26 +319,23 @@ h1, h2, h3, h4, .topbar__title strong { font-family: var(--font-head); line-heig
 .recover { top: 34%; background: var(--glass); }
 .edge { position: fixed; z-index: 2; width: 40px; height: 40px; margin: -20px; display: grid; place-items: center; border-radius: 50%; background: #8c1f15; border: 2px solid var(--gold); pointer-events: none; font-size: 20px; }
 .edge i { position: absolute; font-style: normal; color: var(--gold); font-size: 14px; }
-.nighthud__pad { --skill: 62px; position: absolute; z-index: 4; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(3, var(--skill)); grid-template-areas: '. rain roar' 'repair dash attack' 'rage rage rage'; gap: 10px; align-items: end; justify-items: center; pointer-events: none; }
+.nighthud__pad { --skill: 58px; --main: 78px; --arc: 100px; --arc2: 166px; position: absolute; z-index: 4; right: 0; bottom: 0; width: 0; height: 0; pointer-events: none; }
 .skill { position: relative; width: var(--skill); height: var(--skill); border-radius: 50%; flex-direction: column; gap: 0; padding: 2px; overflow: hidden; line-height: 1; touch-action: none; }
 .skill span { font-size: 1.45em; }
 .skill small { font-size: 9px; font-weight: 800; line-height: 1.1; max-width: 100%; }
 .skill::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(10, 6, 16, 0.72) var(--cd), transparent 0); pointer-events: none; }
 .skill--ready { border-color: #fff3a8; box-shadow: 0 0 14px 3px rgba(255, 210, 70, 0.85), inset 0 1px 0 rgba(255, 232, 180, 0.3); }
-.skill--rain { grid-area: rain; }
-.skill--roar { grid-area: roar; }
-.skill--repair { grid-area: repair; width: 56px; height: 56px; align-self: center; }
-.skill--dash { grid-area: dash; }
-.skill--attack { grid-area: attack; }
-.rage { grid-area: rage; width: 100%; text-align: center; text-shadow: 0 1px 3px #000; font-weight: 800; }
+.nighthud__pad .skill { position: absolute; --r: var(--arc); --cos: 1; --sin: 0; right: calc(var(--main) / 2 + var(--r) * var(--cos) - var(--skill) / 2); bottom: max(0px, calc(var(--main) / 2 + var(--r) * var(--sin) - var(--skill) / 2)); }
+.nighthud__pad .skill--attack { right: 0; bottom: 0; width: var(--main); height: var(--main); }
+.skill--attack span { font-size: 1.9em; }
+.nighthud__pad .skill--roar { --cos: 0.707; --sin: 0.707; }
+.nighthud__pad .skill--rain { --cos: 0; --sin: 1; }
+.nighthud__pad .skill--repair { --r: var(--arc2); --cos: 0.46; --sin: 0.888; width: 54px; height: 54px; }
+.nighthud__pad .skill--trap { --r: var(--arc2); --cos: 0.888; --sin: 0.46; width: 54px; height: 54px; }
+.rage { position: absolute; right: 0; bottom: calc(var(--arc2) + 58px); width: 140px; text-align: center; text-shadow: 0 1px 3px #000; font-weight: 800; }
 .rage em { background: linear-gradient(90deg, #ff8a2a, #ffe04a); }
 .rage small { font-size: 0.72em; }
-@media (min-width: 700px) and (min-height: 700px) { .nighthud__pad { --skill: 78px; gap: 14px; } .skill small { font-size: 11px; } .skill--repair { width: 66px; height: 66px; } }
-@media (orientation: landscape) and (max-height: 500px) {
-  .nighthud__pad { --skill: 58px; gap: 10px; }
-  .warnToast { top: calc(var(--tap) + 20px); }
-  .nightbar__left, .nightbar__right { flex-direction: row; align-items: center; }
-}
+@media (min-width: 700px) and (min-height: 700px) { .nighthud__pad { --skill: 70px; --main: 100px; --arc: 126px; --arc2: 208px; } .skill small { font-size: 11px; } .nighthud__pad .skill--repair, .nighthud__pad .skill--trap { width: 64px; height: 64px; } }
 .nightpop .modal__body { gap: 10px; }
 .nightpop__btn { width: 100%; color: var(--cream); min-height: max(48px, var(--tap)); flex-shrink: 0; }
 .nightpop .btn--primary { width: 100%; flex-shrink: 0; }
@@ -413,12 +357,6 @@ h1, h2, h3, h4, .topbar__title strong { font-family: var(--font-head); line-heig
 .story .modal__body { gap: 6px; text-align: center; }
 .story__text { font-size: 1.05em; min-height: 2.8em; }
 .story .modal__body .btn--primary { flex-shrink: 0; }
-@media (orientation: landscape) and (max-height: 500px) {
-  .modal--story .modal__panel { flex-direction: row; width: min(100%, 46rem); }
-  .story__frame { flex: 1.2; align-self: stretch; }
-  .storyart { height: 100%; max-height: none; }
-  .modal--story .modal__body { flex: 1; justify-content: safe center; }
-}
 
 .runepick { width: min(100%, 28rem); }
 .runepick__hint { text-align: center; font-weight: 700; }
@@ -452,8 +390,145 @@ h1, h2, h3, h4, .topbar__title strong { font-family: var(--font-head); line-heig
 .weather { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: max-content; max-width: 100%; text-align: center; font-size: 0.78em; font-weight: 700; padding: 3px 12px; border-radius: 14px; background: rgba(30, 18, 10, 0.66); pointer-events: none; }
 .day__runes { position: absolute; top: 0; left: 0; right: 0; }
 .banner ~ .day__runes { top: 56px; }
-.skill--trap { grid-area: trap; width: 56px; height: 56px; align-self: center; }
-.nighthud__pad--trap { grid-template-areas: 'trap rain roar' 'repair dash attack' 'rage rage rage'; }
 .chip--timer { color: #ffd1c4; }
 .unlocks { display: flex; flex-direction: column; gap: 2px; text-align: center; font-weight: 800; color: #1f6a2a; }
 .mode__start { position: sticky; bottom: -6px; }
+
+/* ---------- nút Loa cùng tông gỗ với ngôn ngữ và trợ giúp ---------- */
+.ui .entry__tools .btn--sound[aria-pressed] { background: linear-gradient(#7a4d2b, #4d2d17); color: var(--cream); border-color: var(--edge); }
+.btn--sound[aria-pressed='false'] { filter: brightness(0.82) saturate(0.7); }
+
+/* ---------- nhắc xoay ngang ---------- */
+.rotate { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: calc(var(--sat) + 20px) calc(var(--sar) + 20px) calc(var(--sab) + 20px) calc(var(--sal) + 20px); background: rgba(20, 14, 26, 0.9); touch-action: none; }
+.rotate__card { width: min(100%, 20rem); display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 26px 20px; border-radius: 24px; background: linear-gradient(#6c4222, #462713); border: 2px solid var(--gold); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), inset 0 0 0 4px rgba(60, 32, 12, 0.8); }
+.rotate__card h2 { font-size: 1.4em; color: #ffe49a; text-wrap: balance; }
+.rotate__card p { text-wrap: balance; }
+.rotate__icon { width: 108px; height: 108px; fill: none; stroke: var(--gold); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.rotate__phone { transform-origin: 50px 50px; animation: rotate-phone 2.4s ease-in-out infinite; }
+@keyframes rotate-phone { 0%, 20% { transform: rotate(0); } 60%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+
+/* =====================================================================
+   Landscape-first: cầm ngang hai tay. Khối trên là bố cục dọc (iPad, quay 9:16).
+   ===================================================================== */
+@media (orientation: landscape) {
+  :root { --side: clamp(260px, 32vw, 380px); }
+
+  /* EntryGate: cảnh bên trái, logo và nút ở cột phải */
+  .entry { grid-template: 'view tools' auto 'view logo' auto 'view bottom' 1fr / minmax(0, 1fr) clamp(260px, 38vw, 420px); column-gap: 12px; }
+  .entry .logo { justify-self: stretch; }
+  .logo__name { font-size: clamp(22px, 3.4vw, 40px); }
+  .entry__bottom { justify-self: stretch; align-self: end; width: auto; min-height: 0; }
+
+  /* TopBar một hàng mỏng */
+  .topbar__side { flex-wrap: nowrap; }
+  .topbar__title { flex-direction: row; gap: 8px; }
+
+  /* Lobby: Cây Sồi trái–giữa, bảng chọn sát mép phải */
+  .lobby { grid-template: 'top top' auto 'view picker' 1fr 'dock picker' auto / minmax(0, 1fr) var(--side); }
+  .picker { justify-self: stretch; width: auto; min-height: 0; overflow-y: auto; touch-action: pan-y; justify-content: safe center; padding: 8px; border-radius: 20px; background: var(--glass); border: 2px solid var(--edge); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .picker__chapters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .picker__levels { gap: 4px; }
+  .picker__levels .level { min-width: 0; padding: 0; }
+  .dock { width: min(100%, 30rem); }
+
+  /* Do thám và Ban Ngày: bảng trượt mép phải, bãi đất vẫn thấy bên trái */
+  .stage { grid-template: 'top top' auto 'view view' 1fr 'time time' auto / minmax(0, 1fr) auto; }
+  .stage--sheet { grid-template: 'top top' auto 'view sheet' 1fr 'time sheet' auto / minmax(0, 1fr) var(--side); }
+  .sheet, .day > .sheet { justify-self: stretch; align-self: stretch; width: auto; height: auto; max-height: none; min-height: 0; animation: slide-in 0.22s ease-out; }
+  .day > .sheet .sheet__body { flex: 1; }
+  .day { grid-template: 'top' auto 'view' 1fr 'bar' auto / minmax(0, 1fr); }
+  .day--sheet { grid-template: 'top top' auto 'view sheet' 1fr / minmax(0, 1fr) var(--side); }
+  .daybar { grid-template: 'back res title tools gear' / var(--tap) minmax(0, 1fr) auto minmax(0, 1fr) var(--tap); }
+  .daybar__res .chip { min-width: 4.6em; }
+  .daybar__title { flex-direction: row; gap: 8px; align-items: center; }
+  .actionbar { justify-self: stretch; width: auto; justify-content: space-between; align-items: flex-end; pointer-events: none; }
+  .actionbar__night { flex: 0 1 20rem; }
+  .coach__skip { left: calc(var(--sal) + var(--gap) + var(--tap-main) + 8px); right: auto; bottom: calc(var(--sab) + var(--gap)); }
+}
+@keyframes slide-in { from { transform: translateX(28px); opacity: 0; } }
+
+/* điện thoại ngang (thấp) */
+@media (orientation: landscape) and (max-height: 500px) {
+  .logo { padding: 4px 10px 6px; border-radius: 16px; }
+  .logo__crown { width: 44px; height: 15px; display: block; margin: 0 auto; }
+  .logo__name { font-size: 23px; }
+  .logo__sub { font-size: 0.72em; }
+  .entry__bottom { gap: 5px; }
+  .entry__tagline { font-size: 0.82em; line-height: 1.25; text-wrap: balance; }
+  .entry .pills { gap: 4px; }
+  .entry .pills li { font-size: 0.72em; padding: 1px 8px; }
+  .entry__bottom .btn--primary { min-height: 52px; font-size: 1.05em; }
+  .entry__foot { align-self: flex-end; }
+  .picker { gap: 6px; }
+  .picker__name { line-height: 1.25; }
+  .picker__name strong { font-size: 0.95em; }
+  .picker__name span { display: none; }
+  .hint { display: none; }
+  .dock__item { min-height: 48px; }
+  .dock__item span { font-size: 1.1em; }
+  .dock__item small { font-size: 0.68em; line-height: 1.1; }
+  .dock__play { min-height: var(--tap-main); }
+  .timebar { flex-direction: row; align-items: center; width: min(100%, 44rem); padding: 4px 10px; gap: 10px; }
+  .timebar .phases { flex: none; grid-template-columns: repeat(3, auto); }
+  .stage--sheet .timebar { flex-direction: column; gap: 0; }
+  .day > .sheet, .sheet { gap: 4px; padding: 6px; }
+  .sheet__actions .sheet__go { font-size: 0.95em; }
+  .sheet--day .sheet__desc { display: none; }
+  .sheet--day .sheet__demolish { min-height: 48px; }
+  .sheet--day .sheet__go { min-height: 52px; }
+  .sheet--day .sheet__body h2 { font-size: 1em; }
+}
+@media (orientation: landscape) and (min-width: 700px) and (min-height: 600px) {
+  .picker { gap: 16px; padding: 16px; }
+  .picker__chapters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chapter { min-height: 68px; }
+  .chapter small { display: block; font-size: 0.72em; line-height: 1.2; }
+  .level { min-height: 60px; flex-direction: column; gap: 0; }
+  .picker__phases { display: block; }
+  .topbar__cycle { display: none; }
+}
+
+/* ---------- HUD đêm khi cầm ngang: cần trái, nút phải ---------- */
+@media (orientation: landscape) {
+  .stickzone { right: auto; width: 45%; top: 64px; }
+  .nightbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr); }
+  .nightbar__left, .nightbar__right { flex-direction: row; align-items: center; }
+  .nightbar__title.topbar__title { flex-direction: column; gap: 2px; }
+  .warnToast { top: calc(var(--tap) + 20px); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .nightbar__title strong { line-height: 1.15; }
+  .bossbar small { line-height: 1.1; }
+
+  /* hộp thoại trong chiều cao 375px */
+  .modal { padding-top: calc(var(--sat) + 6px); padding-bottom: calc(var(--sab) + 6px); }
+  .modal__head { padding: 3px 8px 3px 14px; }
+  .modal__head h2 { font-size: 1.1em; }
+  .modal__body { padding: 10px; gap: 8px; }
+  .modal__panel { width: min(100%, 46rem); }
+  .story__dots { line-height: 1; }
+  .modal--story .modal__panel { flex-direction: row; }
+  .story__frame { flex: 1.2; align-self: stretch; }
+  .storyart { height: 100%; max-height: none; }
+  .modal--story .modal__body { flex: 1; justify-content: safe center; }
+
+  /* Cổ Ngữ: 3 thẻ đứng cạnh nhau */
+  .runepick .modal__body { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .runepick__hint { grid-column: 1 / -1; }
+  .runecard { flex-direction: column; justify-content: center; text-align: center; height: 100%; padding: 12px 8px; }
+
+  /* bảng kết thúc trận: nút phụ xếp hai cột */
+  .nightpop .modal__panel.story { width: min(100%, 34rem); }
+  .nightpop .modal__body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 6px; padding: 8px 12px; }
+  .nightpop .modal__body > * { grid-column: 1 / -1; }
+  .nightpop .modal__body > .nightpop__btn { grid-column: auto; }
+  .nightpop .modal__body > .nightpop__btn:last-child:not(.nightpop__btn ~ .nightpop__btn),
+  .nightpop .modal__body > .nightpop__btn ~ .nightpop__btn ~ .nightpop__btn { grid-column: 1 / -1; }
+  .nightpop .stars { font-size: 2.2em; }
+  .nightpop .btn--primary { min-height: 48px; }
+
+  .mode__chapters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (orientation: landscape) and (max-width: 760px) {
+  .daybar__title small { display: none; }
+}

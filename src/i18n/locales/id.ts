@@ -88,6 +88,8 @@ const id: Messages = {
     guide4: 'Geser Siang–Malam untuk mempelajari jalur serigala.',
     restoring3d: 'Memulihkan adegan 3D…',
     webglMissing: 'Perangkat ini tidak bisa menjalankan grafis 3D (WebGL).',
+    rotateTitle: 'Putar ponselmu',
+    rotateHint: 'Putar ke lanskap untuk main dengan dua tangan',
   },
   chapters: {
     oak_spring: ['Benteng Ek Tua', 'Kunang-kunang', 'Taring Besi', 'Kepala kawanan berahang besi dari gerbang lama.', 'Gerbang Lumut', 'Jalan Beri Ranum', 'Sungai Ek Tua', 'Bukit Batu Tua', 'Malam Taring Besi'],

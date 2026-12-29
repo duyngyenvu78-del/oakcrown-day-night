@@ -88,6 +88,8 @@ const fr: Messages = {
     guide4: 'Glissez le curseur jour–nuit pour étudier l’approche des loups.',
     restoring3d: 'Restauration de la scène 3D…',
     webglMissing: 'Cet appareil ne peut pas lancer la 3D (WebGL).',
+    rotateTitle: 'Tournez votre téléphone',
+    rotateHint: 'Passez en mode paysage pour jouer à deux mains',
   },
   chapters: {
     oak_spring: ['Citadelle du Vieux Chêne', 'Lucioles', 'Croc-de-Fer', 'Un chef de meute à la mâchoire forgée dans l’ancienne porte.', 'Porte moussue', 'Sentier des baies', 'Ruisseau du vieux chêne', 'Colline des pierres', 'La nuit de Croc-de-Fer'],

@@ -88,6 +88,8 @@ const ja: Messages = {
     guide4: '昼夜スライダーで狼の進路を確かめましょう。',
     restoring3d: '3Dシーンを復元中…',
     webglMissing: 'この端末では3D表示（WebGL）を開始できません。',
+    rotateTitle: 'スマホを横向きに',
+    rotateHint: '横向きにして両手で操作しよう',
   },
   chapters: {
     oak_spring: ['古き樫の城', '蛍', '鉄牙', '古い城門から鍛えた顎を持つ群れの長。', '苔むす門', '熟れ苺の小道', '老樫の小川', '古石の丘', '鉄牙の夜'],

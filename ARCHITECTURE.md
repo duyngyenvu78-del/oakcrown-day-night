@@ -1,7 +1,15 @@
 # Oakcrown: Day & Night — Kiến trúc & hợp đồng cho các Prompt sau
 
 ## Lệnh
-`npm run dev` · `npm test` (lõi) · `npm run build` · `npm run icons` · `npm run shots` (QA ảnh, `ONLY=regex`; ảnh ở `/dev/shm/oakcrown-p4`, xem xong xóa).
+`npm run dev` · `npm test` (lõi) · `npm run build` · `npm run icons` · `npm run shots` (QA ảnh, `ONLY=regex`, chạy từng nhóm vì cả bộ quá 10 phút; ảnh ở `/dev/shm/oakcrown-land`, xem xong xóa).
+
+## Landscape-first (đã khóa)
+Game thiết kế cho **cầm ngang hai tay**. Cỡ chuẩn: 667×375, 844×390, 932×430, 1024×768, 1280×720.
+- `public/manifest.webmanifest` `orientation: landscape`; `index.html` có meta `screen-orientation`. Khi gói Capacitor: Android `sensorLandscape`, iOS chỉ `LandscapeLeft/Right`.
+- `ui/RotateOverlay.tsx`: chỉ hiện khi dọc **và** rộng < 640px; đang đánh thì tạm dừng. iPad dọc (≥ 768) chơi bình thường. **Giữ hook bỏ qua `?capture=1`** (quay video 9:16 ở Prompt 5) và `?allowPortrait=1`. `privacy.html` là trang tĩnh, không bị chặn.
+- `index.css`: phần đầu là bố cục dọc; mọi bố cục ngang nằm ở khối "Landscape-first" cuối tệp.
+- Ban ngày/do thám: bảng công trình trượt mép phải (`--side`). Ban đêm: cần ảo 45% bên trái, nút chiêu xếp vòng cung quanh nút Đánh ở góc phải dưới (`--arc`, `--arc2`).
+- Camera đêm khi khung ngang đứng yên, thấy đủ 4 cửa hang (`nightBoard`); khung dọc vẫn bám tướng.
 
 ## Lớp
 | Thư mục | Trách nhiệm | Được phụ thuộc |
@@ -18,7 +26,7 @@
 - Vật tĩnh đặt bằng `groundObjectAt(obj, y)` (mẫu `InstancedMesh` cũng phải qua helper trước khi gộp). Vật treo phải có dây và cành đỡ.
 - Mọi chữ qua i18n. Thêm khóa: sửa `i18n/types.ts` rồi đủ 12 file (tsc báo thiếu).
 - Không đổi số lượng light lúc chạy (tránh biên dịch lại shader): chỉ đổi `intensity`.
-- `view` cảnh: `entry | lobby | stage`. UI chừa `.stage-area`; camera tự đóng khung theo vùng đó.
+- `view` cảnh: `entry | lobby | stage | day | night`. UI chừa `.stage-area`; camera tự đóng khung theo vùng đó.
 - URL `lang,country,chapter,tod,preview,capture` = phiên chỉ đọc (`writeSave` trả `false`).
 - Đổi `SaveData`: tăng `SAVE_VERSION`, bổ sung `migrate`, thêm test.
 

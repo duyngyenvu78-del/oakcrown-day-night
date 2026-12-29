@@ -88,6 +88,8 @@ const en: Messages = {
     guide4: 'Drag the Day–Night slider to study the wolves’ approach.',
     restoring3d: 'Restoring the 3D scene…',
     webglMissing: 'This device could not start 3D graphics (WebGL).',
+    rotateTitle: 'Turn your phone sideways',
+    rotateHint: 'Rotate to landscape to play with both hands',
   },
   chapters: {
     oak_spring: ['Old Oak Citadel', 'Fireflies', 'Ironfang', 'A pack leader wearing jaws forged from the old gate.', 'Mossy Gate', 'Ripe Berry Path', 'Elder Oak Brook', 'Old Stone Hill', 'Night of Ironfang'],

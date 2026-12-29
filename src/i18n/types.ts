@@ -25,7 +25,7 @@ export interface UiMessages {
   statIncome: string; statDamage: string; statBlock: string; statAura: string; statHold: string;
   coreBuilding: string; specialBuilding: string; lv1: string; lv2: string; lv3: string; branchA: string; branchB: string;
   guide1Title: string; guide1: string; guide2Title: string; guide2: string; guide3Title: string; guide3: string; guide4Title: string; guide4: string;
-  restoring3d: string; webglMissing: string;
+  restoring3d: string; webglMissing: string; rotateTitle: string; rotateHint: string;
 }
 export type UiKey = keyof UiMessages;
 
