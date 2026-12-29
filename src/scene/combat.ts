@@ -5,7 +5,11 @@ import {
   PointsMaterial, Quaternion, RingGeometry, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector3, type Camera, type Material,
 } from 'three';
 import { COURT_TOP, groundHeight } from '../game/layout';
-import { BOSS_WINDUP, CHARGE_WINDUP, ROAR, RAIN, STOMP, type Enemy, type NightEvent, type NightState } from '../game/night/nightSim';
+import { STAG } from '../game/bosses';
+import { BOMBS, EMERGENCY_TRAP, MOON, QUAKE } from '../game/heroes';
+import { BOSS_WINDUP, CHARGE_WINDUP, isBoss, isDisabled, ROAR, RAIN, STOMP, type Enemy, type NightEvent, type NightState } from '../game/night/nightSim';
+import type { BossId } from '../game/types';
+import { createBossModel, crowKing, type BossModel } from './bossModels';
 import { bake, groundObjectAt } from './kit';
 import type { World } from './meshes';
 import type { Textures } from './textures';
@@ -223,6 +227,60 @@ export function createCombat(world: World, tex: Textures) {
   boss.visible = false;
   root.add(boss);
 
+  /* ---------- 5 Boss còn lại, phân thân, đồng minh ---------- */
+  const bossModels = new Map<BossId, BossModel>();
+  const bossModel = (id: Exclude<BossId, 'iron_fang'>) => {
+    let model = bossModels.get(id);
+    if (!model) {
+      model = createBossModel(id);
+      root.add(model.group);
+      bossModels.set(id, model);
+    }
+    return model;
+  };
+  const shades = [crowKing(true), crowKing(true)];
+  shades.forEach((s) => root.add(s.group));
+  const allies = inst(wolfGeo(), lit({ emissive: '#3a6a8a' }), 4, true);
+  // khói kén đen bám theo thân thật của Hắc Nha
+  const cocoons = inst(ball(0.42, 1), new MeshBasicMaterial({ color: '#12081c', transparent: true, opacity: 0.72, depthWrite: false }), 24);
+  const iceBlocks = inst(new OctahedronGeometry(1, 0), new MeshLambertMaterial({ color: '#bfefff', emissive: '#2a7aa0', transparent: true, opacity: 0.55, depthWrite: false }), 8);
+  const freezeRings = inst(new RingGeometry(1.25, 1.55, 32).rotateX(-Math.PI / 2), flat('#8ff0ff', 0.95), 8);
+  const trapRing = inst(new RingGeometry(EMERGENCY_TRAP.radius - 0.35, EMERGENCY_TRAP.radius, 12).rotateX(-Math.PI / 2), flat('#8dff9a', 0.95), 2);
+  const bombs = inst(ball(0.26, 1), new MeshBasicMaterial({ color: '#ff5a78', toneMapped: false }), 64);
+  const quadrant = (q: number) => new CircleGeometry(16.5, 32, -((q + 1) * Math.PI) / 2, Math.PI / 2).rotateX(-Math.PI / 2);
+  const lockMat = flat('#6a18c0', 0.4);
+  const locks = [0, 1, 2, 3].map((q) => {
+    const m = new Mesh(quadrant(q), lockMat);
+    m.position.y = COURT_TOP + 0.06;
+    m.visible = false;
+    m.renderOrder = 2;
+    root.add(m);
+    return m;
+  });
+  // 5 tia sáng Nhật Thạch khi Dạ Thực tan
+  const beams = ['#ffcf5a', '#fff08a', '#ff8a3d', '#ffa8c4', '#a9c4ff'].map((c) => {
+    const m = new Mesh(new CylinderGeometry(0.75, 0.3, 1, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), flat(c, 0.88, { depthTest: false }));
+    m.visible = false;
+    root.add(m);
+    return m;
+  });
+  const flare = new Sprite(new SpriteMaterial({ map: tex.glow, color: '#fff4c8', transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending }));
+  flare.visible = false;
+  root.add(flare);
+  let beamAge = 9;
+  const beamTarget = new Vector3();
+  // sóng kỹ năng (khiên, trăng, dược thảo…) dùng chung một vòng loang
+  const waveMat = flat('#ffffff', 0, { blending: AdditiveBlending });
+  const waveRing = new Mesh(new RingGeometry(0.72, 1, 64).rotateX(-Math.PI / 2), waveMat);
+  waveRing.visible = false;
+  root.add(waveRing);
+  let wave = { age: 9, radius: 1 };
+  const ripple = (x: number, z: number, color: string, radius: number) => {
+    wave = { age: 0, radius };
+    waveMat.color.set(color);
+    waveRing.position.set(x, COURT_TOP + 0.12, z);
+  };
+
   /* ---------- cảnh báo mặt đất ---------- */
   const strip = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
   const lanes = inst(strip, flat('#ff1408', 0.5), 12);
@@ -365,7 +423,9 @@ export function createCombat(world: World, tex: Textures) {
   };
 
   const all = [wolves, boars, martens, ghosts, stags, bats, wings, guardMeshes.wood, guardMeshes.iron, guardMeshes.hammer, shadows, hostileRings, eyes, stars,
-    barBg, barFill, arrows, orbs, orbHalo, lanes, laneFill, laneEdges, circles, circleRims, circleFill, rainRing, rainArrows];
+    barBg, barFill, arrows, orbs, orbHalo, lanes, laneFill, laneEdges, circles, circleRims, circleFill, rainRing, rainArrows,
+    allies, cocoons, iceBlocks, freezeRings, trapRing, bombs];
+  let snare = { age: 99, x: 0, z: 0 };
   const EYE: Partial<Record<Enemy['kind'], [y: number, z: number, gap: number]>> = {
     shadow_wolf: [0.89, 0.69, 0.11], bat: [0.04, 0.3, 0.1], boar: [0.86, 1.0, 0.18], smoke_marten: [0.62, 0.72, 0.09], ash_stag: [1.8, 0.92, 0.1],
   };
@@ -467,6 +527,57 @@ export function createCombat(world: World, tex: Textures) {
           burst(e.x, y + 0.8, e.z, '#c9a06a', 40, 6);
           shake = Math.max(shake, 0.3);
           break;
+        case 'quake':
+          ripple(e.x, e.z, '#ffb45a', QUAKE.radius);
+          burst(e.x, y + 0.3, e.z, '#d9b98a', 60, 9);
+          shake = Math.max(shake, 0.45);
+          break;
+        case 'bastion':
+          ripple(0, 0, '#ffe27a', 9);
+          burst(0, 2.5, 3, '#ffe27a', 30, 5);
+          break;
+        case 'moon':
+          ripple(e.x, e.z, '#a9d4ff', MOON.radius);
+          burst(e.x, y + 2, e.z, '#dff0ff', 50, 8);
+          break;
+        case 'wings':
+          ripple(0, 0, '#dff0ff', 10);
+          break;
+        case 'herb':
+          ripple(e.x, e.z, '#8dffb0', 8);
+          burst(e.x, y + 1, e.z, '#8dffb0', 30, 4);
+          break;
+        case 'snare':
+          snare = { age: 0, x: e.x, z: e.z };
+          burst(e.x, y + 0.3, e.z, '#b8ff7a', 24);
+          break;
+        case 'summon':
+          burst(e.x, y + 1.4, e.z, '#b06bff', 30, 5);
+          break;
+        case 'mist':
+          ripple(e.x, e.z, '#c9b8ff', 8);
+          break;
+        case 'blink':
+          burst(e.x, y + 1, e.z, '#9a8fb0', 40, 5);
+          break;
+        case 'freeze':
+          burst(e.x, y + 2, e.z, '#bfefff', 30, 6);
+          shake = Math.max(shake, 0.2);
+          break;
+        case 'phase':
+          ripple(e.x, e.z, '#ff6ad0', 10);
+          shake = Math.max(shake, 0.4);
+          break;
+        case 'cocoon':
+          burst(e.x, y + 1.4, e.z, '#ff6a5a', 60, 8);
+          floatText('✦', '#ffffff', e.x, y + 3.6, e.z, 2);
+          shake = Math.max(shake, 0.3);
+          break;
+        case 'shards':
+          beamAge = 0;
+          beamTarget.set(e.x, 2.7, e.z);
+          shake = Math.max(shake, 0.6);
+          break;
         case 'heroUp':
           burst(e.x, y + 1, e.z, '#ffe08a', 30);
           break;
@@ -483,6 +594,9 @@ export function createCombat(world: World, tex: Textures) {
       }
       for (const m of all) m.count = 0;
       boss.visible = false;
+      for (const m of bossModels.values()) m.group.visible = false;
+      shades.forEach((s) => (s.group.visible = false));
+      let shadeIndex = 0;
 
       for (const e of state.enemies) {
         if (!e.alive) continue;
@@ -490,7 +604,8 @@ export function createCombat(world: World, tex: Textures) {
         const flash = e.flash > 0 ? 3.2 : 1;
         const moving = e.stun <= 0 && e.root <= 0 && e.state !== 'windup';
         const bob = moving ? Math.abs(Math.sin(time * 9 + e.id * 1.7)) : 0;
-        const radius = e.kind === 'iron_fang' ? 2.4 : e.kind === 'boar' ? 1 : e.kind === 'ash_stag' ? 0.85 : 0.62;
+        const special = e.kind === 'crow_shade' ? shades[shadeIndex++ % shades.length]! : isBoss(e.kind) && e.kind !== 'iron_fang' ? bossModel(e.kind) : null;
+        const radius = special ? special.radius : e.kind === 'iron_fang' ? 2.4 : e.kind === 'boar' ? 1 : e.kind === 'ash_stag' ? 0.85 : 0.62;
         if (e.kind !== 'smoke_marten' || e.revealed) {
           put(shadows, e.x, gy + 0.03, e.z, 0, radius * (e.kind === 'bat' ? 0.9 : 1));
           put(hostileRings, e.x, gy + 0.05, e.z, 0, radius * 1.12);
@@ -501,6 +616,24 @@ export function createCombat(world: World, tex: Textures) {
           y = gy + low + Math.sin(time * 5 + e.id) * 0.25;
           put(bats, e.x, y, e.z, e.yaw, 1.2, 1.2, 1.2, flash);
           put(wings, e.x, y, e.z, e.yaw, 1.25, Math.sin(time * 18 + e.id) * 2.4, 1.25);
+        } else if (special) {
+          const busy = e.state !== 'walk';
+          special.group.visible = true;
+          special.group.position.set(e.x, gy, e.z);
+          special.group.rotation.y = e.yaw;
+          special.material.emissive.set(e.flash > 0 ? '#b0a0a0' : e.exposed > 0 ? '#7a3010' : e.kind === 'eclipse_beast' ? '#2a0c4a' : '#161020');
+          special.update(time + e.id, busy);
+          if (e.cocoon > 0) {
+            for (let i = 0; i < 9; i++) {
+              const back = i * 0.38;
+              const a = time * 3 + i * 1.7;
+              put(cocoons, e.x - Math.sin(e.yaw) * back + Math.cos(a) * 1.1, gy + 1.2 + Math.sin(a * 1.3) * 0.5, e.z - Math.cos(e.yaw) * back + Math.sin(a) * 1.1, a, 1 - i * 0.07);
+            }
+          }
+          if (e.state === 'blink') {
+            put(circleRims, e.x, gy + 0.08, e.z, 0, 2.4);
+            put(circleFill, e.x, gy + 0.07, e.z, 0, 2.4 * Math.max(0, 1 - e.timer / 1.6));
+          }
         } else if (e.kind === 'iron_fang') {
           boss.visible = true;
           boss.position.set(e.x, y, e.z);
@@ -519,13 +652,13 @@ export function createCombat(world: World, tex: Textures) {
           for (const s of [-eye[2], eye[2]]) put(eyes, e.x + (sin * eye[1] + cos * s) * k, y + eye[0] * k, e.z + (cos * eye[1] - sin * s) * k);
         }
         if (e.stun > 0 || e.exposed > 0.3) {
-          const h = e.kind === 'iron_fang' ? 4.3 : e.kind === 'ash_stag' ? 3 : e.kind === 'bat' ? BAT_HEIGHT + 1 : 1.9;
+          const h = special ? special.height : e.kind === 'iron_fang' ? 4.3 : e.kind === 'ash_stag' ? 3 : e.kind === 'bat' ? BAT_HEIGHT + 1 : 1.9;
           for (let i = 0; i < 3; i++) {
             const a = time * 5 + (i * Math.PI * 2) / 3;
             put(stars, e.x + Math.cos(a) * 0.55, gy + h, e.z + Math.sin(a) * 0.55, a);
           }
         }
-        if (e.hp < e.maxHp && e.kind !== 'iron_fang' && (e.kind !== 'smoke_marten' || e.revealed))
+        if (e.hp < e.maxHp && !isBoss(e.kind) && e.kind !== 'crow_shade' && (e.kind !== 'smoke_marten' || e.revealed))
           healthBar(camera, e.x, y + (e.kind === 'bat' ? 0.85 : e.kind === 'ash_stag' ? 3 : 1.75), e.z, e.hp / e.maxHp, e.kind === 'boar' ? 1.5 : 1, '#ff5a44');
         if (e.state === 'windup' || e.state === 'charge') {
           const len = Math.hypot(e.tx - e.x, e.tz - e.z);
@@ -548,6 +681,13 @@ export function createCombat(world: World, tex: Textures) {
 
       for (const g of state.guards) {
         if (g.hp <= 0) continue;
+        if (g.ally) {
+          const ay = groundHeight(g.x, g.z);
+          put(shadows, g.x, ay + 0.03, g.z, 0, 0.7);
+          put(allies, g.x, ay + (g.cooldown > 0.75 ? 0.14 : 0), g.z, g.yaw, 1.4, 1.4, 1.4, g.flash > 0 ? 2.6 : 1.8);
+          if (g.hp < g.maxHp) healthBar(camera, g.x, ay + 2, g.z, g.hp / g.maxHp, 0.9, '#7fd8ff');
+          continue;
+        }
         const mesh = g.iron ? guardMeshes.iron : g.hammer ? guardMeshes.hammer : guardMeshes.wood;
         const gy = groundHeight(g.x, g.z);
         put(shadows, g.x, gy + 0.03, g.z, 0, 0.6);
@@ -571,16 +711,33 @@ export function createCombat(world: World, tex: Textures) {
         matrix.compose(dummy.position.set(s.x, s.y, s.z), quat, dummy.scale.set(1.2, 1.2, 1.2));
         arrows.setMatrixAt(arrows.count++, matrix);
       }
+      // tháp bị đóng băng hoặc khóa, và cảnh báo trước khi đóng băng
+      for (const t of state.structures) {
+        if (t.hp <= 0) continue;
+        if (isDisabled(state, t)) put(iceBlocks, t.x, COURT_TOP + 1.7, t.z, 0.4, 1.35, 2.2, 1.35, t.frozen > 0 ? 1 : 0.35);
+        if (state.frostTargets.includes(t.plot)) put(freezeRings, t.x, COURT_TOP + 0.1, t.z, time, 1 + Math.sin(time * 14) * 0.08);
+      }
+      if (state.boss?.alive && state.boss.state === 'freeze') {
+        put(circleRims, state.boss.x, COURT_TOP + 0.09, state.boss.z, 0, 3);
+        put(circleFill, state.boss.x, COURT_TOP + 0.07, state.boss.z, 0, 3 * (1 - state.boss.timer / STAG.windup));
+      }
+      locks.forEach((m, q) => (m.visible = state.lock?.quadrant === q));
+      if (state.lock) lockMat.opacity = state.lock.windup > 0 ? 0.16 + Math.abs(Math.sin(time * 16)) * 0.24 : 0.52;
+      snare.age += dt;
+      if (snare.age < 3) put(trapRing, snare.x, groundHeight(snare.x, snare.z) + 0.1, snare.z, snare.age);
+
       for (const r of state.rains) {
         const gy = groundHeight(r.x, r.z);
-        put(rainRing, r.x, gy + 0.08, r.z, 0, RAIN.radius);
-        for (let i = 0; i < 28; i++) {
+        const bomb = r.kind === 'bomb';
+        const spread = (bomb ? BOMBS.radius : RAIN.radius) * state.mods.skillRadius;
+        put(rainRing, r.x, gy + 0.08, r.z, 0, spread);
+        for (let i = 0; i < (bomb ? 14 : 28); i++) {
           const a = i * 2.39996;
-          const d = Math.sqrt((i + 0.5) / 28) * RAIN.radius * 0.95;
+          const d = Math.sqrt((i + 0.5) / (bomb ? 14 : 28)) * spread * 0.95;
           const phase = r.time * 2.6 - (i % 7) * 0.11;
           if (phase < 0) continue;
           const fall = Math.min(1, phase % 1.35);
-          put(rainArrows, r.x + Math.cos(a) * d, gy + 0.1 + (1 - fall) * 9, r.z + Math.sin(a) * d, a, 1.15);
+          put(bomb ? bombs : rainArrows, r.x + Math.cos(a) * d, gy + 0.1 + (1 - fall) * 9, r.z + Math.sin(a) * d, a, 1.15);
         }
       }
 
@@ -593,7 +750,33 @@ export function createCombat(world: World, tex: Textures) {
         roarMat.opacity = 0.95 * (1 - roarAge / 0.55);
       }
 
-      // Vua Cáo
+      wave.age += dt;
+      waveRing.visible = wave.age < 0.7;
+      if (waveRing.visible) {
+        waveRing.scale.setScalar(Math.max(0.1, wave.radius * Math.min(1, wave.age / 0.45)));
+        waveMat.opacity = 0.9 * (1 - wave.age / 0.7);
+      }
+      beamAge += dt;
+      const lit5 = beamAge < 3;
+      flare.visible = lit5;
+      beams.forEach((m, i) => {
+        m.visible = lit5;
+        if (!lit5) return;
+        const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+        // tia xuất phát quanh Cây Sồi, hội tụ vào lõi
+        m.position.set(beamTarget.x + Math.cos(a) * 8.5, 6.5, beamTarget.z + Math.sin(a) * 8.5);
+        const len = m.position.distanceTo(beamTarget) * Math.min(1, beamAge / 0.35);
+        m.lookAt(beamTarget);
+        const thick = 1 + Math.sin(time * 18 + i) * 0.18;
+        m.scale.set(thick, thick, Math.max(0.1, len));
+      });
+      if (lit5) {
+        flare.position.copy(beamTarget);
+        flare.scale.setScalar(3 + Math.min(1, beamAge) * 4);
+        flare.material.opacity = Math.min(1, 3 - beamAge);
+      }
+
+      // tướng
       const h = state.hero;
       const hy = groundHeight(h.x, h.z);
       world.driveFox(h.x, hy + 0.03, h.z, h.yaw, h.down > 0 ? Math.PI / 2 : h.moving ? Math.sin(time * 14) * 0.08 : 0, h.moving && h.down <= 0 ? 0.2 : 0);
@@ -639,6 +822,12 @@ export function createCombat(world: World, tex: Textures) {
     shake(dt: number): number {
       shake = Math.max(0, shake - dt * 1.4);
       return shake;
+    },
+    /** xóa hiệu ứng còn đọng khi sang trận khác */
+    reset() {
+      beamAge = 9;
+      snare.age = 99;
+      wave.age = 9;
     },
     dispose() {
       numberMaps.forEach((m) => m.dispose());

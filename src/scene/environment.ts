@@ -1,6 +1,6 @@
 // Trời, sương, mặt trời/trăng, sao và hạt thời tiết.
 import {
-  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DirectionalLight, Fog, HemisphereLight, Mesh, NormalBlending, Points,
+  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DirectionalLight, Fog, HemisphereLight, LineBasicMaterial, LineSegments, Mesh, NormalBlending, Points,
   PointsMaterial, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector3,
 } from 'three';
 import type { Atmosphere, RGB } from '../game/timeCycle';
@@ -13,7 +13,8 @@ const MAX_PARTICLES = 420;
 
 export interface Environment {
   setBiome(b: Biome, instant: boolean): void;
-  update(a: Atmosphere, time: number, dt: number, cameraDistance: number, motion: boolean): number;
+  /** wind: gió tạt ngang (đợt gió thu); haze: sương đặc kéo gần camera (0..1) */
+  update(a: Atmosphere, time: number, dt: number, cameraDistance: number, motion: boolean, wind?: number, haze?: number): number;
 }
 
 export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number): Environment {
@@ -75,6 +76,17 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
   particles.frustumCulled = false;
   scene.add(particles);
 
+  // mưa xiên: đoạn thẳng ngắn, chỉ bật ở chương mưa
+  const DROPS = 220;
+  const rainPos = new Float32Array(DROPS * 6);
+  const rainGeo = new BufferGeometry().setAttribute('position', new BufferAttribute(rainPos, 3));
+  const rain = new LineSegments(rainGeo, new LineBasicMaterial({ color: '#cfe4ff', transparent: true, opacity: 0.5, depthWrite: false }));
+  rain.frustumCulled = false;
+  rain.visible = false;
+  scene.add(rain);
+  let gustDrift = 0;
+  let hazeNow = 0;
+
   let biome: Biome | null = null;
   const tint = new Color('#ffffff');
   const tintTarget = new Color('#ffffff');
@@ -101,8 +113,9 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
       partGeo.setDrawRange(0, Math.min(MAX_PARTICLES, b.particle.count));
       partMat.blending = b.weather === 'fireflies' || b.weather === 'eclipse' ? AdditiveBlending : NormalBlending;
       partMat.needsUpdate = true;
+      rain.visible = b.weather === 'petals';
     },
-    update(a, time, dt, distance, motion) {
+    update(a, time, dt, distance, motion, wind = 0, haze = 0) {
       const f = Math.min(1, dt * 6);
       tint.lerp(tintTarget, f);
       tintAmount += (tintAmountTarget - tintAmount) * f;
@@ -111,8 +124,9 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
       skyUniforms.horizon.value.set(...horizon);
       const fog = scene.fog as Fog;
       setRGB(fog.color, tinted(a.fog, tintAmount));
-      fog.near = distance + 14;
-      fog.far = distance + 125;
+      hazeNow += (haze - hazeNow) * Math.min(1, dt * 3);
+      fog.near = distance + 14 - hazeNow * 26;
+      fog.far = distance + 125 - hazeNow * 85;
 
       setRGB(hemi.color, tinted(a.hemiSky, tintAmount * 0.6));
       setRGB(hemi.groundColor, a.hemiGround);
@@ -135,17 +149,28 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
         const height = glowy ? 4 : biome.weather === 'mist' ? 5 : 15;
         partMat.opacity = p.dayOpacity + (1 - p.dayOpacity) * a.night;
         if (biome.weather === 'mist') partMat.opacity *= 0.3;
+        gustDrift += dt * wind * 9;
         for (let i = 0; i < n; i++) {
           const x = base[i * 4]!;
           const h = base[i * 4 + 1]!;
           const z = base[i * 4 + 2]!;
           const s = base[i * 4 + 3]!;
           const fall = (((h * height - t * p.fall * (0.6 + (s % 1) * 0.8)) % height) + height) % height;
-          partPos[i * 3] = x + Math.sin(t * 0.7 + s) * p.sway;
+          const blown = gustDrift ? ((((x + gustDrift + 24) % 48) + 48) % 48) - 24 : x;
+          partPos[i * 3] = blown + Math.sin(t * 0.7 + s) * p.sway;
           partPos[i * 3 + 1] = 0.5 + fall + (glowy ? Math.sin(t * 1.4 + s * 3) * 0.35 : 0);
           partPos[i * 3 + 2] = z + Math.cos(t * 0.53 + s * 2) * p.sway;
         }
         partGeo.attributes.position!.needsUpdate = true;
+        if (rain.visible) {
+          for (let i = 0; i < DROPS; i++) {
+            const h = (((base[i * 4 + 1]! * 16 - t * (13 + (base[i * 4 + 3]! % 4))) % 16) + 16) % 16;
+            const x = base[i * 4]! + h * 0.22;
+            const z = base[i * 4 + 2]!;
+            rainPos.set([x, h, z, x + 0.14, h + 0.65, z], i * 6);
+          }
+          rainGeo.attributes.position!.needsUpdate = true;
+        }
       }
       return a.exposure;
     },

@@ -2,10 +2,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { sampleAtmosphere } from '../game/timeCycle';
-import type { BiomeId, BuildingId, CaveDir } from '../game/types';
+import type { BiomeId, BuildingId, CaveDir, HeroId, ShardId } from '../game/types';
 import { useI18n } from '../i18n';
 import { BIOMES } from './biomes';
 import type { NightRunner } from '../screens/nightRunner';
+import { isBoss } from '../game/night/nightSim';
 import { createCombat, type OffscreenMark } from './combat';
 import { createDayLayer, type DayVisual } from './dayLayer';
 import { buildEnvironment } from './environment';
@@ -23,6 +24,8 @@ export interface SceneProps {
   activeCaves: readonly CaveDir[];
   selectedPlot: number | null;
   blueprint: BuildingId;
+  hero: HeroId;
+  shards: readonly ShardId[];
   /** vùng màn hình dành cho cảnh (không bị UI che) */
   focusEl: HTMLElement | null;
   onPlot: (index: number) => void;
@@ -215,16 +218,16 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
   };
 
-  const MARK_ICON = { boar: '🐗', smoke_marten: '🦨', iron_fang: '👑' } as const;
+  const MARK_ICON = { boar: '🐗', smoke_marten: '🦨' } as const;
   const offscreen = (fight: NightRunner): OffscreenMark[] => {
     const out: OffscreenMark[] = [];
     for (const e of fight.state.enemies) {
-      if (!e.alive || !e.revealed || !(e.kind === 'boar' || e.kind === 'smoke_marten' || e.kind === 'iron_fang') || out.length >= 4) continue;
+      if (!e.alive || !e.revealed || !(e.kind === 'boar' || e.kind === 'smoke_marten' || isBoss(e.kind)) || out.length >= 4) continue;
       const p = screenOf(e.x, 1, e.z);
       if (p.x > 0 && p.x < width && p.y > 60 && p.y < height - 40) continue;
       const x = Math.max(26, Math.min(width - 26, p.x));
       const y = Math.max(96, Math.min(height - 200, p.y));
-      out.push({ x, y, angle: Math.atan2(p.y - y, p.x - x), icon: MARK_ICON[e.kind] });
+      out.push({ x, y, angle: Math.atan2(p.y - y, p.x - x), icon: MARK_ICON[e.kind as 'boar' | 'smoke_marten'] ?? '👑' });
     }
     return out;
   };
@@ -277,13 +280,16 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     camera.updateMatrixWorld();
 
     const atmosphere = sampleAtmosphere(tod);
-    renderer.toneMappingExposure = env.update(atmosphere, time, real, pose.dist, motion);
+    const state = fight?.state;
+    renderer.toneMappingExposure = env.update(atmosphere, time, real, pose.dist, motion, state && state.gust > 0 ? 1 : 0, state?.mist ? 1 : state?.weather === 'mist' ? 0.25 : state?.weather === 'snow' ? 0.3 : 0);
     const wantFade = props.view === 'night' ? 0.2 : props.view === 'day' ? 0.3 : onBoard() ? 0.34 : 1;
     fade += (wantFade - fade) * (motion ? Math.min(1, real * 7) : 1);
     trunkFade += ((props.view === 'day' ? 0.42 : props.view === 'night' ? 0.34 : 1) - trunkFade) * (motion ? Math.min(1, real * 7) : 1);
     world.castle.setFade(fade, trunkFade);
+    // đợt gió thu tạt lửa: đuốc thu hẹp
+    const torch = atmosphere.torch * (state && state.gust > 0 ? 0.4 : 1);
     // đang đánh thì sói trang trí trong hang/rặng cây nhường chỗ cho quái thật
-    world.update(time, real, atmosphere.torch, fight ? 0 : atmosphere.wolfEyes, motion);
+    world.update(time, real, torch, fight ? 0 : atmosphere.wolfEyes, motion);
     if (fight) {
       dayLayer.setFallen(fight.state.structures.filter((t) => t.hp <= 0).map((t) => t.plot));
       combat.update(fight.state, time, fxDt, camera);
@@ -388,9 +394,12 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       env.setBiome(BIOMES[next.biome], first);
     }
     if (first || prev.activeCaves !== next.activeCaves) world.setActiveCaves(next.activeCaves);
+    if (first || prev.hero !== next.hero) world.setHero(next.hero);
+    if (first || prev.shards !== next.shards) world.setShards(next.shards);
     if (next.view !== 'night' && prev.view === 'night') combat.setActive(false);
     if (next.view === 'night' && prev.night !== next.night) {
       combat.setActive(false);
+      combat.reset();
       follow.x = 0;
       follow.z = 4;
     }
@@ -495,7 +504,7 @@ export function OakcrownScene(props: SceneProps) {
 
   useEffect(
     () => controller.current?.update(props),
-    [props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout, props.night],
+    [props.hero, props.shards, props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout, props.night],
   );
 
   return (

@@ -4,6 +4,8 @@ import {
   MeshLambertMaterial, MeshStandardMaterial, OctahedronGeometry, PointLight, Shape, Sprite, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { SHARDS } from '../game/catalog';
+import type { ShardId } from '../game/types';
 import { basic, glowSprite, groundObjectAt, lambert, mesh, type Tinter } from './kit';
 import { mulberry32 } from './random';
 import type { Textures } from './textures';
@@ -14,6 +16,8 @@ export interface Castle {
   glows: Sprite[];
   flames: Mesh[];
   crystal: MeshStandardMaterial;
+  /** thắp các Mảnh Nhật Thạch đã thu hồi */
+  setShards(ids: readonly ShardId[]): void;
   /** Làm mờ tán lá khi do thám để không che bãi đất. */
   setFade(opacity: number, trunk?: number): void;
 }
@@ -161,6 +165,23 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   sunGlow.position.set(0, groundY + 3.35, 3.25);
   group.add(sunGlow);
 
+  // 5 Mảnh Nhật Thạch khảm vào đá cổng vòm (2 trụ, 2 vai vòm, đỉnh vòm); mảnh chưa thu hồi là hốc đá tối
+  const socket = lambert('#3a2616');
+  const shardAt: [number, number][] = [[-1.02, 0.95], [-0.72, 2.64], [0, 2.94], [0.72, 2.64], [1.02, 0.95]];
+  const face = gate.position.z + 0.37;
+  const shards = SHARDS.map((def, i) => {
+    const [x, y] = shardAt[i]!;
+    const hollow = mesh(new CylinderGeometry(0.27, 0.29, 0.08, 6), socket, x, groundY + y, face, false);
+    hollow.rotation.x = Math.PI / 2;
+    const gem = mesh(new OctahedronGeometry(0.19), new MeshBasicMaterial({ color: def.color, toneMapped: false, fog: false }), x, groundY + y, face + 0.09, false);
+    gem.scale.set(0.9, 1.35, 0.6);
+    const halo = glowSprite(tex.glow, def.color, 0.8, 0.28);
+    halo.position.set(x, groundY + y, face + 0.25);
+    gem.visible = halo.visible = false;
+    group.add(hollow, gem, halo);
+    return { id: def.id, gem, halo };
+  });
+
   // bậc thềm
   for (let i = 0; i < 2; i++) {
     const step = mesh(new BoxGeometry(2.8 - i * 0.4, 0.14, 0.5), stone, 0, 0, 3.55 - i * 0.4);
@@ -224,6 +245,9 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
 
   return {
     group, lights, glows, flames, crystal,
+    setShards(ids) {
+      for (const s of shards) s.gem.visible = s.halo.visible = ids.includes(s.id);
+    },
     setFade(opacity, trunk = 1) {
       // giữ depthWrite: chỉ lớp ngoài cùng hiện mờ, không chồng thành đám khói
       for (const m of [...leafMats, branchMat]) m.opacity = opacity;

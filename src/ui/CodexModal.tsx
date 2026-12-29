@@ -1,38 +1,76 @@
-import { CHAPTERS, OPENING_SLIDES, SHARDS } from '../game/catalog';
-import { useI18n } from '../i18n';
+import { BIOME_IDS, CHAPTERS, ENEMIES, LEVELS_PER_CHAPTER, SHARDS } from '../game/catalog';
+import { storyUnlocked, type StoryId } from '../game/story';
+import type { EnemyId, SaveData } from '../game/types';
+import { format, useI18n } from '../i18n';
+import { clearedChapters } from '../storage';
 import { Modal } from './Modal';
 
-const ART = { sunstone: '🌞', shatter: '💥', ash: '🐺' } as const;
+/** chương đầu tiên có loài đó */
+const firstSeen = (id: EnemyId) => CHAPTERS.find((c) => c.levels[0]!.enemies.includes(id))!.number;
 
-export function CodexModal({ unlockedChapter, onClose }: { unlockedChapter: number; onClose: () => void }) {
+export function CodexModal({ save, onStory, onClose }: { save: SaveData; onStory: (id: StoryId) => void; onClose: () => void }) {
   const { t, m } = useI18n();
+  const ui = m.season.ui;
+  const cleared = clearedChapters(save);
+  const reached = (chapter: number) => save.unlockedLevel > (chapter - 1) * LEVELS_PER_CHAPTER;
   return (
     <Modal title={t('codex')} onClose={onClose}>
-      <h3>{t('codexPrologue')}</h3>
-      <ol className="slides">
-        {OPENING_SLIDES.map((s) => (
-          <li key={s.id} className={`slide slide--${s.art}`}>
-            <span aria-hidden="true">{ART[s.art]}</span>
-            <div><h4>{m.slides[s.id as keyof typeof m.slides][0]}</h4><p>{m.slides[s.id as keyof typeof m.slides][1]}</p></div>
-          </li>
-        ))}
-      </ol>
-      <h3>{t('codexShards')}</h3>
-      <ul className="cards">
-        {SHARDS.map((s) => (
-          <li key={s.id} className="card card--row">
-            <i className="shard" style={{ background: s.color }} aria-hidden="true" />
-            <div><h4>{m.shards[s.id][0]}</h4><p>{m.shards[s.id][1]}</p></div>
+      <h3>📖 {ui.stories}</h3>
+      <ul className="lore">
+        {CHAPTERS.map((c) => (
+          <li key={c.number} className="card">
+            <small>{t('chapter', { n: c.number })}</small>
+            <h4>{m.chapters[c.biome][0]}</h4>
+            <div className="lore__actions">
+              {(['in', 'out'] as const).map((part) => {
+                const id = `c${c.number}_${part}` as StoryId;
+                const open = storyUnlocked(id, save.unlockedLevel, cleared, save.seenStoryIds);
+                return (
+                  <button key={part} className="btn" disabled={!open} onClick={() => onStory(id)} data-qa={`story-${id}`}>
+                    {open ? '▶' : '🔒'} {ui[part === 'in' ? 'storyIn' : 'storyOut']}
+                  </button>
+                );
+              })}
+            </div>
           </li>
         ))}
       </ul>
-      <h3>{t('codexBosses')}</h3>
+      <h3>💎 {t('codexShards')} {save.discoveredShards.length}/{SHARDS.length}</h3>
       <ul className="cards">
-        {CHAPTERS.map((c) => (
-          <li key={c.boss.id} className="card">
-            <small>{t('chapter', { n: c.number })} · {m.chapters[c.biome][0]}{c.number > unlockedChapter ? ' 🔒' : ''}</small>
-            <h4>🐺 {m.chapters[c.biome][2]}</h4>
-            <p>{m.chapters[c.biome][3]}</p>
+        {SHARDS.map((s) => {
+          const found = save.discoveredShards.includes(s.id);
+          return (
+            <li key={s.id} className="card card--row">
+              <i className="shard" style={{ background: found ? s.color : '#8a7a66' }} aria-hidden="true" />
+              <div>
+                <h4>{m.shards[s.id][0]}</h4>
+                <p>{found ? m.shards[s.id][1] : `🔒 ${format(ui.unlockAfter, { n: s.chapter * LEVELS_PER_CHAPTER })}`}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <h3>🐾 {ui.bestiary} · {t('codexBosses')}</h3>
+      <ul className="cards">
+        {CHAPTERS.map((c, i) => {
+          const met = reached(c.number);
+          return (
+            <li key={c.boss.id} className="card">
+              <small>{t('chapter', { n: c.number })} · {m.chapters[BIOME_IDS[i]!][0]}{save.defeatedBosses.includes(c.boss.id) ? ' ✅' : ''}</small>
+              <h4>👑 {m.chapters[c.biome][2]}</h4>
+              <p>{met ? m.chapters[c.biome][3] : `🔒 ${ui.unmet}`}</p>
+            </li>
+          );
+        })}
+      </ul>
+      <ul className="cards">
+        {(Object.keys(ENEMIES) as EnemyId[]).map((id) => (
+          <li key={id} className="card card--row">
+            <span className="big" aria-hidden="true">{ENEMIES[id].icon}</span>
+            <div>
+              <h4>{m.enemies[id]}</h4>
+              <p>{reached(firstSeen(id)) ? m.season.enemyDesc[id] : `🔒 ${ui.unmet}`}</p>
+            </div>
           </li>
         ))}
       </ul>

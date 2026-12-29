@@ -1,4 +1,6 @@
-import type { BiomeId, BuildingId, EnemyId, HeroId, ShardId, SynergyId, TribeId } from '../game/types';
+import type { DailyModId, WeekRuleId } from '../game/modes';
+import type { StoryId } from '../game/story';
+import type { BiomeId, BuildingId, EnemyId, HeroId, RuneId, ShardId, SynergyId, TribeId, WeatherId } from '../game/types';
 
 export const LOCALES = ['vi', 'en', 'ja', 'ko', 'zh-CN', 'zh-TW', 'th', 'id', 'fr', 'de', 'es', 'pt'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -17,7 +19,7 @@ export interface UiMessages {
   guide: string; settings: string; crowns: string; seeds: string; chapter: string; chapterShort: string; level: string;
   enterLevel: string; codex: string; heroes: string; day: string; dusk: string; night: string; dawn: string; timeOfDay: string;
   dragHint: string; locked: string; codexShards: string; codexPrologue: string; codexBosses: string; boss: string;
-  heroJoins: string; heroChoose: string; heroChosen: string; weapon: string; rage: string; synergyTitle: string;
+  heroChoose: string; heroChosen: string; weapon: string; rage: string; synergyTitle: string;
   statHp: string; statAttack: string; statSpeed: string;
   cavesCount: string; nights: string; plot: string; innerRing: string; outerRing: string; tapPlot: string; buildCost: string;
   statIncome: string; statDamage: string; statBlock: string; statAura: string; statHold: string;
@@ -106,7 +108,28 @@ export type NightKey =
   | 'ruined'
   | 'enemiesLeft';
 
+export type SeasonKey =
+  | 'trap' | 'runeTitle' | 'runeHint' | 'runesTaken' | 'storyIn' | 'storyOut' | 'stories' | 'bestiary' | 'unmet' | 'unlockAfter' | 'heroJoined'
+  | 'shardLit' | 'modesOpened' | 'bond' | 'passive' | 'endless' | 'endlessDesc' | 'daily' | 'dailyDesc' | 'weekRule' | 'best' | 'start' | 'nightN'
+  | 'reached' | 'nextIn' | 'claimed' | 'reward' | 'timeLeft' | 'score' | 'modifiers' | 'dailyWin' | 'dailyLose';
+
+/** Nội dung Mùa 1: tướng, thẻ, truyện, thời tiết, chế độ dài. */
+export interface SeasonText {
+  ui: Record<SeasonKey, string>;
+  passive: Record<HeroId, string>;
+  /** nhãn nút chiêu ngắn */
+  short: Record<HeroId, Pair>;
+  runes: Record<RuneId, Pair>;
+  weather: Record<WeatherId, string>;
+  rules: Record<WeekRuleId, Pair>;
+  mods: Record<DailyModId, Pair>;
+  enemyDesc: Record<EnemyId, string>;
+  /** mỗi khung một câu; mở đầu Chương 1 dùng `slides` */
+  stories: Record<Exclude<StoryId, 'c1_in'>, string[]>;
+}
+
 export interface Messages {
+  season: SeasonText;
   ui: UiMessages;
   chapters: Record<BiomeId, ChapterText>;
   heroes: Record<HeroId, HeroText>;

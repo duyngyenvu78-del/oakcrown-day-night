@@ -1,7 +1,12 @@
 // Lõi Pha Ban Ngày: TypeScript thuần, không DOM. Mọi hàm trả state mới, không sửa state cũ.
-import { BUILDINGS, ENEMIES, levelByOrdinal, SYNERGIES } from './catalog';
+import { BUILDINGS, CHAPTERS, ENEMIES, levelByOrdinal, SYNERGIES } from './catalog';
+import { waveFor, type Wave } from './levels';
+import { dailyChallenge, dailyWave, endlessWave, modeLevelNumber, weekRule, type RunSpec } from './modes';
+import { offerRunes, runeMods, type RuneId } from './runes';
 import { PLOT_ANGLES } from './layout';
-import type { BossId, BuildingDef, BuildingId, CaveDir, EnemyId, LevelDef, ResourceId, SynergyId } from './types';
+import type { BuildingDef, BuildingId, CaveDir, HeroId, ResourceId, SynergyId, WeatherId } from './types';
+
+export { waveFor, type Wave, type WaveGroup } from './levels';
 
 /** day → dusk → night_ready → night → dawn → day */
 export type Phase = 'dawn' | 'day' | 'dusk' | 'night_ready' | 'night';
@@ -63,6 +68,12 @@ export interface BattleState {
   /** thưởng Dũng Khí, cộng vào bình minh kế tiếp */
   courageBonusGold: number;
   harvestEvents: HarvestEvent[];
+  /** Thẻ Cổ Ngữ đã lấy trong màn này */
+  runes: RuneId[];
+  /** 3 thẻ đang chờ chọn */
+  runeOffer: RuneId[] | null;
+  /** chế độ dài; không có = chiến dịch */
+  run?: RunSpec;
 }
 
 export type BuildError = 'phase' | 'plot' | 'occupied' | 'empty' | 'locked' | 'gold' | 'wood' | 'max' | 'branch' | 'full_hp' | 'ruined';
@@ -88,7 +99,41 @@ export function createBattle(levelNumber: number, night = 1): BattleState {
     plots: Array.from({ length: PLOT_COUNT }, () => null),
     courageBonusGold: 0,
     harvestEvents: [],
+    runes: [],
+    runeOffer: null,
   };
+}
+
+/** Đêm Vĩnh Hằng: số đêm không giới hạn. */
+export function createEndless(chapter: number, now: Date): BattleState {
+  const rule = weekRule(now);
+  return { ...createBattle(modeLevelNumber(chapter)), totalNights: Infinity, run: { mode: 'endless', chapter, rule } };
+}
+
+/** Săn Boss Trăng Máu: đội hình dựng sẵn, một trận 90 giây. */
+export function createDaily(key: string): BattleState {
+  const c = dailyChallenge(key);
+  const base = createBattle(modeLevelNumber(c.chapter));
+  let s: BattleState = { ...base, totalNights: 1, gold: 9999, wood: 9999, run: { mode: 'daily', chapter: c.chapter, date: key, boss: c.boss, mods: c.mods } };
+  const plan: [number, BuildingId, ('a' | 'b')?][] = [
+    [7, 'thorn_fence', 'a'], [4, 'bear_barracks', 'a'], [3, 'owl_tower', 'a'], [0, 'owl_tower', 'b'], [2, 'owl_tower', 'b'], [1, 'berry_garden', 'b'],
+  ];
+  for (const [plot, id, branch] of plan) {
+    const built = buildOnPlot({ ...s, chapterIndex: 5 }, plot, id);
+    if (!built.ok) continue;
+    s = built.state;
+    for (const b of [undefined, branch]) {
+      const up = upgradePlot(s, plot, b);
+      if (up.ok) s = up.state;
+    }
+  }
+  return { ...s, chapterIndex: base.chapterIndex, gold: 120, wood: 0, lastUndoAction: undefined };
+}
+
+export function waveOf(s: BattleState, night = s.nightNumber): Wave {
+  if (s.run?.mode === 'endless') return endlessWave(s.run, night);
+  if (s.run?.mode === 'daily') return dailyWave(s.run);
+  return waveFor(levelByOrdinal(s.levelNumber), night);
 }
 
 const canAct = (s: BattleState) => s.phase === 'day' || s.phase === 'dawn';
@@ -260,13 +305,15 @@ export function computeSynergies(plots: BattleState['plots']): Synergies {
 /* ---------- thu hoạch & gọi đêm ---------- */
 export function harvestPreview(s: BattleState): HarvestEvent[] {
   const syn = computeSynergies(s.plots);
+  const mods = runeMods(s.runes);
+  const rich = s.run?.rule === 'rich_soil' ? 1.3 : 1;
   const events: HarvestEvent[] = [
     { plot: -1, resource: 'gold', amount: STIPEND.gold },
     { plot: -1, resource: 'wood', amount: STIPEND.wood },
   ];
   s.plots.forEach((p, i) => {
     const resource = isStanding(p) && buildingDef(p.id).yields;
-    if (p && resource) events.push({ plot: i, resource, amount: Math.round(plotStats(p, i).stat * (1 + syn.economy[i]!)) });
+    if (p && resource) events.push({ plot: i, resource, amount: Math.round(plotStats(p, i).stat * (1 + syn.economy[i]!) * (resource === 'gold' ? mods.gardenYield * rich : mods.woodYield)) });
   });
   return events;
 }
@@ -274,7 +321,7 @@ export function harvestPreview(s: BattleState): HarvestEvent[] {
 const sum = (events: HarvestEvent[], r: ResourceId) => events.reduce((n, e) => n + (e.resource === r ? e.amount : 0), 0);
 
 export const savedRatio = (s: BattleState) => Math.min(1, Math.max(0, 1 - s.dayElapsed / s.daySoftDuration));
-export const courageRate = (s: BattleState) => MAX_COURAGE * savedRatio(s);
+export const courageRate = (s: BattleState) => MAX_COURAGE * savedRatio(s) * runeMods(s.runes).courage;
 export const courageGold = (s: BattleState) => Math.round(sum(harvestPreview(s), 'gold') * courageRate(s));
 
 export function tickDay(s: BattleState, dt: number): BattleState {
@@ -310,37 +357,6 @@ export function runDawnHarvest(s: BattleState): BattleState {
 export const startDay = (s: BattleState): BattleState => (s.phase === 'dawn' ? { ...s, phase: 'day' } : s);
 
 /* ---------- dự báo đợt quái ---------- */
-export interface WaveGroup {
-  dir: CaveDir;
-  enemy: EnemyId;
-  count: number;
-}
-export interface Wave {
-  night: number;
-  dirs: CaveDir[];
-  groups: WaveGroup[];
-  boss?: { id: BossId; dir: CaveDir; power: number };
-  threatPower: number;
-}
-
-export function waveFor(level: LevelDef, night: number): Wave {
-  const dirs = level.caves.slice(0, Math.max(1, Math.ceil((level.caves.length * night) / level.nights)));
-  // từ Chương 2, loài mới của chương xuất hiện ngay đêm đầu
-  const kinds = level.enemies.slice(0, Math.min(level.enemies.length, night + Math.floor((level.index - 1) / 2) + (level.chapter > 1 ? 1 : 0)));
-  const groups: WaveGroup[] = kinds.map((enemy, i) => ({
-    enemy,
-    dir: dirs[(i + night - 1) % dirs.length]!,
-    count: Math.max(2, Math.round((2 + night + level.chapter) * (6 / ENEMIES[enemy].power) * (i === 0 ? 1 : 0.8))),
-  }));
-  // mọi cửa đã mở đều có ít nhất một nhóm
-  for (const dir of dirs) {
-    if (!groups.some((g) => g.dir === dir)) groups.push({ dir, enemy: kinds[0]!, count: 1 + night });
-  }
-  const boss = level.boss && night === level.nights ? { id: level.boss, dir: dirs[0]!, power: 30 + level.chapter * 20 } : undefined;
-  const threatPower = groups.reduce((n, g) => n + g.count * ENEMIES[g.enemy].power, boss?.power ?? 0);
-  return { night, dirs, groups, ...(boss ? { boss } : {}), threatPower };
-}
-
 function power(p: Placed, plot: number): number {
   const def = buildingDef(p.id);
   const stat = tierOf(p).stat;
@@ -365,7 +381,7 @@ export interface WavePreview extends Wave {
 }
 
 export function getWavePreview(s: BattleState, night = s.nightNumber): WavePreview {
-  const wave = waveFor(levelByOrdinal(s.levelNumber), night);
+  const wave = waveOf(s, night);
   const syn = computeSynergies(s.plots);
   let defense = 0;
   let antiAir = 0;
@@ -398,17 +414,25 @@ export interface NightSetup {
   plots: BattleState['plots'];
   synergies: Synergies;
   wave: Wave;
+  heroId: HeroId;
+  runes: RuneId[];
+  weather: WeatherId;
+  run?: RunSpec;
 }
 
 /** Gói dữ liệu cho combat ban đêm. Chỉ hợp lệ khi Hoàng Hôn đã xong. */
-export function startNightCombat(s: BattleState): NightSetup | null {
+export function startNightCombat(s: BattleState, heroId: HeroId = 'xich_vi'): NightSetup | null {
   if (s.phase !== 'night_ready') return null;
   return {
     levelNumber: s.levelNumber,
     night: s.nightNumber,
     plots: s.plots.map((p) => (p ? { ...p } : null)),
     synergies: computeSynergies(s.plots),
-    wave: waveFor(levelByOrdinal(s.levelNumber), s.nightNumber),
+    wave: waveOf(s),
+    heroId,
+    runes: s.runes,
+    weather: CHAPTERS[s.chapterIndex]!.weather,
+    ...(s.run ? { run: s.run } : {}),
   };
 }
 
@@ -450,5 +474,10 @@ export function resolveNight(s: BattleState, outcome: NightOutcome): BattleState
   if (s.phase !== 'night' || s.nightNumber >= s.totalNights) return s;
   const bonus = dawnBonus(s, outcome);
   const next = runDawnHarvest({ ...applyNight(s, outcome), phase: 'night_ready' });
-  return { ...next, gold: next.gold + bonus };
+  const offer = offerRunes(s.levelNumber * 97 + s.nightNumber, s.runes);
+  return { ...next, gold: next.gold + bonus, runeOffer: offer.length ? offer : null };
+}
+
+export function chooseRune(s: BattleState, id: RuneId): BattleState {
+  return s.runeOffer?.includes(id) ? { ...s, runes: [...s.runes, id], runeOffer: null } : s;
 }

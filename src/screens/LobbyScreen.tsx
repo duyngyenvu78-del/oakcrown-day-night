@@ -1,8 +1,9 @@
 import type { ModalId } from '../App';
 import { CHAPTERS, levelOrdinal } from '../game/catalog';
 import { phaseOf, PHASE_T } from '../game/timeCycle';
+import { modesUnlocked, ENDLESS_UNLOCK_LEVEL } from '../game/modes';
 import type { LevelDef, SaveData } from '../game/types';
-import { useI18n } from '../i18n';
+import { format, useI18n } from '../i18n';
 import { BIOMES } from '../scene/biomes';
 import { BottomDock } from '../ui/BottomDock';
 import { PhaseButtons } from '../ui/PhaseButtons';
@@ -28,6 +29,7 @@ export function LobbyScreen({ focusRef, save, level, tod, onTod, onLevel, onPlay
   const playable = ordinal <= save.unlockedLevel ? ordinal : save.unlockedLevel;
   const phase = phaseOf(tod);
   const icon = phase === 'day' ? '☀️' : phase === 'night' ? '🌙' : '🌅';
+  const modes = modesUnlocked(save.unlockedLevel);
   const cycle = () => onTod(phase === 'day' ? PHASE_T.dusk : phase === 'dusk' ? PHASE_T.night : PHASE_T.day);
 
   return (
@@ -90,6 +92,21 @@ export function LobbyScreen({ focusRef, save, level, tod, onTod, onLevel, onPlay
               </button>
             );
           })}
+        </div>
+        <div className="picker__modes">
+          {(['endless', 'daily'] as const).map((id) => (
+            <button
+              key={id}
+              className={`btn modebtn${modes ? '' : ' modebtn--locked'}`}
+              disabled={!modes}
+              onClick={() => onModal(id)}
+              aria-label={modes ? m.season.ui[id] : `${m.season.ui[id]} (${format(m.season.ui.unlockAfter, { n: ENDLESS_UNLOCK_LEVEL })})`}
+              data-qa={`mode-${id}`}
+            >
+              <span aria-hidden="true">{modes ? (id === 'endless' ? '♾️' : '🌕') : '🔒'}</span>
+              {m.season.ui[id]}
+            </button>
+          ))}
         </div>
         <div className="picker__phases">
           <PhaseButtons tod={tod} onTod={onTod} />

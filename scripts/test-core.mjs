@@ -131,7 +131,7 @@ await test('storage: mặc định người mới, migration an toàn', () => {
   assert.deepEqual(storage.loadSave(memory('{hỏng')), s);
   assert.deepEqual(storage.loadSave(null), s);
   const m = storage.migrate({ crowns: -5, unlockedLevel: 999, selectedHero: 'x', settings: { sound: false, haptics: 'y' }, lives: 4 });
-  assert.deepEqual([m.version, m.crowns, m.unlockedLevel, m.selectedHero, m.settings.sound, m.settings.haptics, m.lives], [1, 0, 30, 'xich_vi', false, true, 4]);
+  assert.deepEqual([m.version, m.crowns, m.unlockedLevel, m.selectedHero, m.settings.sound, m.settings.haptics, m.lives], [2, 0, 30, 'xich_vi', false, true, 4]);
   assert.equal(storage.writeSave(s, '', memory('{"version":99}')), false, 'không đè save bản mới hơn');
   const broken = { getItem: () => { throw new Error('chặn'); }, setItem: () => {} };
   assert.deepEqual(storage.loadSave(broken), s);
@@ -144,12 +144,13 @@ await test('catalog: 6×5 = 30 màn, 6 Boss, 1→4 hướng hang', () => {
   assert.equal(catalog.LEVELS.length, 30);
   assert.equal(new Set(catalog.LEVELS.map((l) => l.id)).size, 30);
   assert.equal(new Set(catalog.BOSSES.map((b) => b.id)).size, 6);
-  assert.equal(catalog.CHAPTERS[0].caves.length, 1);
+  assert.equal(catalog.CHAPTERS[0].levels[0].caves.length, 1);
+  assert.equal(catalog.CHAPTERS[0].levels[4].caves.length, 2);
   assert.equal(catalog.CHAPTERS[5].caves.length, 4);
   catalog.LEVELS.forEach((l, i) => assert.equal(catalog.levelOrdinal(l), i + 1));
 });
 await test('catalog: 4 tướng, 7 công trình (5+2) đủ nhánh Lv.3 A/B, 5 mảnh, 3 slide', () => {
-  assert.deepEqual(catalog.HEROES.map((h) => [h.id, h.unlockChapter]), [['xich_vi', 1], ['tram_son', 2], ['mien_lac', 3], ['ngan_da', 5]]);
+  assert.deepEqual(catalog.HEROES.map((h) => [h.id, h.unlockLevel]), [['xich_vi', 0], ['tram_son', 10], ['mien_lac', 15], ['ngan_da', 25]]);
   assert.ok(catalog.HEROES.every((h) => h.skills.length === 2));
   assert.equal(catalog.BUILDINGS.length, 7);
   assert.equal(catalog.BUILDINGS.filter((b) => b.core).length, 5);
@@ -357,9 +358,9 @@ await test('daySim: sửa chữa & startNightCombat cho Prompt 3', () => {
 });
 await test('storage: trường mới của Prompt 2, save Prompt 1 vẫn đọc được, ?day/?night chỉ đọc', () => {
   const old = storage.migrate({ version: 1, crowns: 50, seeds: 1, unlockedLevel: 4 });
-  assert.deepEqual([old.crowns, old.unlockedLevel, old.seenStoryChapters, old.dayTutorialDone], [50, 4, undefined, undefined]);
+  assert.deepEqual([old.crowns, old.unlockedLevel, old.seenStoryIds, old.dayTutorialDone], [50, 4, [], undefined]);
   const s = storage.migrate({ seenStoryChapters: [1, 1, 'x', 9, 2], dayTutorialDone: true });
-  assert.deepEqual([s.seenStoryChapters, s.dayTutorialDone], [[1, 2], true]);
+  assert.deepEqual([s.seenStoryIds, s.dayTutorialDone], [['c1_in', 'c2_in'], true]);
   for (const q of ['?day=1', '?day=1&chapter=3', '?night=3']) assert.equal(storage.writeSave(s, q, memory()), false, q);
 });
 
@@ -628,6 +629,373 @@ await test('thử lại đêm: giữ nguyên bố trí, trận mới từ cùng 
   assert.deepEqual(b.structures.map((t) => [t.plot, t.id, t.hp]), snapshot.plots.flatMap((p, i) => (p ? [[i, p.id, p.maxHp]] : [])));
   assert.equal(b.castleHp, b.castleMax);
   assert.equal(sim.reopenDay(snapshot).phase, 'day');
+});
+
+/* ---------- Prompt 4 ---------- */
+const heroes = await load('/src/game/heroes.ts');
+const levels = await load('/src/game/levels.ts');
+const bosses = await load('/src/game/bosses.ts');
+const runes = await load('/src/game/runes.ts');
+const modes = await load('/src/game/modes.ts');
+const story = await load('/src/game/story.ts');
+const botModule = await load('/scripts/bot.mjs');
+const { playLevel } = botModule;
+
+const as = (hero, b = rich(1), seed = 1) => night.createNight(sim.startNightCombat(ready(b), hero), b.gold, seed);
+const press = (s, key) => run(s, 0.02, { ...night.idleInput(), [key]: true });
+
+await test('levels: 30 màn đủ dữ liệu, kinh tế đầu màn khả thi, 1→4 hướng, loài mới đúng chương', () => {
+  assert.equal(levels.LEVELS.length, 30);
+  for (const l of levels.LEVELS) {
+    assert.ok(l.caves.length >= 1 && l.enemies.length >= 3 && l.nights >= 3, l.id);
+    for (const v of [l.startGold, l.startWood, l.nights]) assert.ok(Number.isFinite(v) && v > 0, l.id);
+    let s = sim.createBattle(levels.levelOrdinal(l));
+    for (const [plot, id] of [[0, 'berry_garden'], [7, 'owl_tower'], [6, 'thorn_fence']]) s = ok(sim.buildOnPlot(s, plot, id));
+  }
+  assert.equal(levels.LEVELS[29].caves.length, 4);
+  assert.ok(levels.LEVELS.every((l, i) => !i || l.startGold >= levels.LEVELS[i - 1].startGold), 'kinh tế không tụt');
+  const firstChapter = (id) => levels.CHAPTERS.find((c) => c.levels[0].enemies.includes(id)).number;
+  assert.deepEqual([firstChapter('smoke_marten'), firstChapter('ash_stag')], [2, 4]);
+  assert.ok(sim.waveFor(levels.LEVELS[5], 1).groups.some((g) => g.enemy === 'smoke_marten'), 'Chồn ra ngay đêm đầu Ch.2');
+});
+await test('levels: người chơi đúng ngân sách thắng được đầu mỗi chương và mọi Boss Ch.1–4', () => {
+  for (const no of [1, 5, 6, 10, 11, 15, 16, 20, 21, 26]) {
+    const r = playLevel(sim, night, no);
+    assert.ok(r.won, `màn ${no} thua ở đêm ${r.night}`);
+  }
+});
+await test('levels: thời tiết — mưa làm chậm, gió thu hẹp đuốc, tuyết làm tháp ngoài bắn chậm, nhật thực có Sói Tro', () => {
+  const dry = fight(rich(1));
+  const wet = fight(rich(6));
+  for (const s of [dry, wet]) {
+    only(s, 'shadow_wolf', 0, -15);
+    run(s, 1, { ...night.idleInput(), mx: 1 });
+  }
+  assert.ok(wet.hero.x < dry.hero.x, 'mưa phải chậm hơn');
+  const autumn = fight(rich(11));
+  const marten = only(autumn, 'smoke_marten', 0, -4.2);
+  marten.root = 99;
+  autumn.hero.x = 12;
+  run(autumn, 0.05);
+  assert.equal(marten.revealed, true);
+  run(autumn, 16, night.idleInput(), (s) => {
+    s.enemies[0].root = 9;
+    s.enemies[0].x = 0;
+    s.enemies[0].z = -4.2;
+  });
+  assert.ok(autumn.gust > 0, 'có đợt gió');
+  const snow = fight(withPlots([[7, 'owl_tower']], 21));
+  only(snow, 'boar', 0, -11).root = 99;
+  snow.enemies[0].hp = snow.enemies[0].maxHp = 1e6;
+  run(snow, 1.2, night.idleInput(), (s) => (s.enemies[0].root = 1));
+  assert.ok(snow.structures[0].cooldown > 0.5, `tháp ngoài vùng đuốc: ${snow.structures[0].cooldown}`);
+  assert.equal(fight(rich(26)).guards.filter((g) => g.ally).length, 2);
+});
+
+await test('heroes: đủ 4 tướng, chỉ số riêng, khóa theo màn đã qua', () => {
+  assert.equal(heroes.HEROES.length, 4);
+  assert.equal(heroes.heroDef('tram_son').hp, heroes.heroDef('xich_vi').hp * 2);
+  assert.ok(heroes.heroDef('mien_lac').speed > heroes.heroDef('xich_vi').speed);
+  assert.ok(!heroes.heroUnlocked('tram_son', 10) && heroes.heroUnlocked('tram_son', 11));
+  assert.ok(!heroes.heroUnlocked('mien_lac', 15) && heroes.heroUnlocked('mien_lac', 16));
+  assert.ok(!heroes.heroUnlocked('ngan_da', 25) && heroes.heroUnlocked('ngan_da', 26));
+  for (const h of heroes.HEROES) assert.equal(as(h.id).hero.maxHp, h.hp);
+});
+await test('heroes: Xích Vĩ gầm ngắt chiêu; Ngân Dạ bay qua rào, bắn xa và soi điểm yếu', () => {
+  const s = as('xich_vi');
+  const boar = only(s, 'boar', 0, -10);
+  boar.state = 'windup';
+  boar.timer = 1;
+  s.hero.x = 0;
+  s.hero.z = -7;
+  assert.ok(night.castRoar(s));
+  assert.equal(boar.state, 'walk');
+  const block = withPlots([[7, 'thorn_fence', 3, 'a']]);
+  const fox = as('xich_vi', block);
+  const owl = as('ngan_da', block);
+  const fence = owl.structures[0];
+  for (const n of [fox, owl]) {
+    only(n, 'shadow_wolf', 0, 15).root = 99;
+    n.hero.x = fence.x;
+    n.hero.z = fence.z;
+    night.collideHero(n);
+  }
+  assert.ok(Math.hypot(fox.hero.x - fence.x, fox.hero.z - fence.z) > 1);
+  assert.ok(Math.hypot(owl.hero.x - fence.x, owl.hero.z - fence.z) < 1e-6, 'Cú phải bay qua rào');
+  const far = as('ngan_da');
+  const wolf = only(far, 'shadow_wolf', 0, -9);
+  wolf.hp = wolf.maxHp = 999;
+  far.hero.x = 0;
+  far.hero.z = -4;
+  run(far, 0.5, night.idleInput(), () => (wolf.root = 1));
+  assert.ok(wolf.hp < 999 && wolf.exposed > 0, 'bắn xa và soi điểm yếu');
+});
+await test('heroes: Trầm Sơn chặn đứng Heo Rừng, Địa Chấn choáng và hồi lính, Thành Lũy giảm đòn', () => {
+  const s = as('tram_son', withPlots([[7, 'bear_barracks']]));
+  const boar = only(s, 'boar', 0, -12);
+  Object.assign(boar, { state: 'charge', timer: 1.8, tx: 0, tz: 0 });
+  s.guards.forEach((g) => (g.x = 14));
+  s.hero.x = 0;
+  s.hero.z = -10;
+  run(s, 0.3);
+  assert.equal(boar.state, 'walk');
+  assert.ok(boar.stun > 1);
+  assert.equal(s.castleHp, s.castleMax);
+  s.guards[0].hp = 5;
+  boar.x = 0;
+  boar.z = -9;
+  assert.ok(night.castRoar(s));
+  assert.ok(s.guards[0].hp > 5 && s.hero.armor > 0);
+  assert.ok(night.castRain(s) && s.bastion > 0);
+});
+await test('heroes: Miên Lạc rớt thêm Quả Mọng, đặt 1 bẫy giữa đêm, quả nổ và vá công trình', () => {
+  const loot = (hero) => {
+    const s = as(hero);
+    const e = only(s, 'shadow_wolf', 0, -9);
+    e.hp = 1;
+    s.hero.x = 0;
+    s.hero.z = -8;
+    run(s, 0.1);
+    return s.loot;
+  };
+  assert.equal(loot('mien_lac'), loot('xich_vi') + 1);
+  const s = as('mien_lac');
+  const wolf = only(s, 'shadow_wolf', 0, -9);
+  wolf.hp = wolf.maxHp = 500;
+  s.hero.x = 0;
+  s.hero.z = -8;
+  press(s, 'trap');
+  assert.ok(wolf.root > 2 && s.hero.traps === 0);
+  assert.equal(night.placeTrap(s), false);
+  const gold = s.gold;
+  assert.ok(night.castRoar(s));
+  run(s, 1.2, night.idleInput(), () => (wolf.root = 1));
+  assert.ok(s.gold > gold, 'quả nổ rớt vàng');
+  const h = as('mien_lac', withPlots([[7, 'thorn_fence']]));
+  h.structures[0].hp = 50;
+  assert.ok(night.castRain(h));
+  assert.ok(h.structures[0].hp > 50);
+});
+
+/** thả Boss của chương vào sân trong một trận dựng từ màn Boss */
+const bossFight = (chapter, list = [], hero = 'xich_vi') => {
+  const s = as(hero, withPlots(list, chapter * 5, catalog.LEVELS[chapter * 5 - 1].nights));
+  const b = s.boss;
+  Object.assign(b, { alive: true, spawnAt: -1, x: 0, z: -11, dir: 'north', special: 0 });
+  s.enemies = [{ ...b, id: 0 }];
+  s.boss = s.enemies[0];
+  s.hero.x = 12;
+  s.hero.z = 9;
+  return [s, s.boss];
+};
+await test('bosses: đủ 6 Boss khác nhau, đúng chương, có AI riêng', () => {
+  const kinds = [1, 2, 3, 4, 5, 6].map((c) => bossFight(c)[1].kind);
+  assert.deepEqual(kinds, ['iron_fang', 'night_dancer', 'smoke_monkey', 'frost_stag', 'black_crow', 'eclipse_beast']);
+  assert.equal(new Set(Object.values(bosses.BOSS_STATS).map((b) => b.hp)).size, 6);
+});
+await test('bosses: Vũ Đêm gọi dơi con rồi thả sương giảm tầm rọi, mưa tên xua sương', () => {
+  const [s, b] = bossFight(2, [[3, 'owl_tower']]);
+  run(s, 0.1);
+  assert.equal(s.enemies.filter((e) => e.kind === 'bat' && e.alive).length, bosses.DANCER.bats);
+  const range = night.towerRange(s, s.structures[0]);
+  b.special = 0;
+  run(s, 0.1);
+  assert.ok(s.mist > 4);
+  assert.ok(night.towerRange(s, s.structures[0]) < range);
+  s.hero.rainCooldown = 0;
+  night.castRain(s);
+  assert.equal(s.mist, 0);
+});
+await test('bosses: Hầu Khói cướp vàng rồi nhảy sang cửa đối diện; ngắt chiêu thì rơi lại vàng', () => {
+  const setup = () => {
+    const [s, b] = bossFight(3, [[0, 'berry_garden']]);
+    const g = s.structures[0];
+    Object.assign(b, { x: g.x + 1.6, z: g.z, dir: 'east' });
+    s.gold = 100;
+    run(s, 0.1);
+    return [s, b];
+  };
+  const [s, b] = setup();
+  assert.deepEqual([b.state, s.gold, b.stolen], ['blink', 60, 40]);
+  run(s, bosses.MONKEY.leap + 0.1);
+  assert.deepEqual([b.dir, b.state, b.stolen], ['west', 'walk', 40]);
+  const [t, c] = setup();
+  t.hero.x = c.x + 1;
+  t.hero.z = c.z;
+  night.castRoar(t);
+  assert.deepEqual([c.state, t.gold, c.stolen], ['walk', 100, 0]);
+});
+await test('bosses: Lộc Băng đóng băng 2 tháp 4s nếu không lao tới ngắt', () => {
+  const towers = [[0, 'owl_tower'], [3, 'owl_tower']];
+  const [s, b] = bossFight(4, towers);
+  run(s, 0.1);
+  assert.equal(b.state, 'freeze');
+  run(s, bosses.STAG.windup + 0.1);
+  assert.equal(s.structures.filter((t) => t.frozen > 3.5).length, 2);
+  const [t, c] = bossFight(4, towers);
+  run(t, 0.1);
+  t.hero.x = c.x - 2;
+  t.hero.z = c.z;
+  run(t, 0.3, { ...night.idleInput(), dash: true, mx: 1 });
+  assert.equal(c.state, 'walk');
+  run(t, 2.5);
+  assert.ok(t.structures.every((x) => x.frozen === 0));
+});
+await test('bosses: Hắc Nha đổi làn, tạo 2 phân thân, đánh trúng thân thật thì phá kén', () => {
+  const [s, b] = bossFight(5);
+  run(s, 0.1);
+  assert.notEqual(b.dir, 'north');
+  const shades = s.enemies.filter((e) => e.kind === 'crow_shade' && e.alive);
+  assert.equal(shades.length, 2);
+  assert.ok(b.cocoon > 0 && shades.every((e) => e.cocoon === 0));
+  s.hero.x = b.x * 0.9;
+  s.hero.z = b.z * 0.9;
+  run(s, 14, night.idleInput(), (state) => {
+    b.root = 1;
+    b.special = 9;
+    state.hero.down = 0;
+    state.hero.hp = state.hero.maxHp;
+    state.hero.x = b.x + 1.8;
+    state.hero.z = b.z;
+  });
+  assert.equal(b.cocoon, 0);
+  assert.ok(s.enemies.every((e) => e.kind !== 'crow_shade' || !e.alive));
+});
+await test('bosses: Dạ Thực 3 giai đoạn — gọi quái, khóa góc sân, thu lõi; gục thì 5 tia sáng và thắng', () => {
+  const [s, b] = bossFight(6, [[0, 'owl_tower']]);
+  run(s, 0.1);
+  assert.equal(s.bossPhase, 1);
+  assert.ok(s.enemies.some((e) => e.kind === 'bat' && e.alive));
+  b.hp = b.maxHp * 0.5;
+  b.special = 0;
+  run(s, 0.1);
+  b.special = 0;
+  run(s, 0.1);
+  assert.equal(s.bossPhase, 2);
+  assert.ok(s.lock);
+  assert.ok(s.enemies.some((e) => e.kind === 'boar' && e.alive));
+  run(s, bosses.ECLIPSE.lockWindup + 0.1);
+  assert.ok(night.isDisabled(s, s.structures[0]), 'góc bị khóa đúng góc có công trình');
+  b.hp = b.maxHp * 0.2;
+  run(s, 0.2);
+  assert.equal(s.bossPhase, 3);
+  run(s, 8, night.idleInput(), (state) => (state.castleHp = state.castleMax));
+  assert.ok(Math.hypot(b.x, b.z) < 8, 'lõi thu về trung tâm');
+  b.hp = 1;
+  s.hero.x = b.x + 2;
+  s.hero.z = b.z;
+  const events = run(s, 3, night.idleInput(), (state) => (state.hero.down = 0));
+  assert.ok(events.some((e) => e.type === 'shards'));
+  assert.equal(s.result, 'won');
+});
+await test('bosses: cả 6 Boss đều hạ được bằng đội hình mẫu', () => {
+  for (let c = 1; c <= 6; c++) {
+    const s = fight(demoBattle(c * 5, catalog.LEVELS[c * 5 - 1].nights));
+    const { bot } = botModule;
+    run(s, 300, night.idleInput(), bot);
+    assert.equal(s.result, 'won', `Boss chương ${c}`);
+  }
+});
+
+await test('runes: 12 thẻ 3 nhóm, chọn 1/3 đúng seed, không vượt max', () => {
+  assert.equal(runes.RUNES.length, 12);
+  assert.equal(new Set(runes.RUNES.map((r) => r.group)).size, 3);
+  assert.deepEqual(runes.offerRunes(7, []), runes.offerRunes(7, []));
+  assert.equal(new Set(runes.offerRunes(7, [])).size, 3);
+  let owned = [];
+  for (let i = 0; i < 40; i++) owned = owned.concat(runes.offerRunes(i, owned).slice(0, 1));
+  for (const r of runes.RUNES) assert.ok(runes.stacksOf(owned, r.id) <= r.max, r.id);
+  assert.deepEqual(runes.offerRunes(1, owned), []);
+});
+await test('runes: áp thật vào daySim và nightSim, chọn xong giữ tới hết màn', () => {
+  const base = ok(sim.buildOnPlot(rich(1), 0, 'berry_garden'));
+  const gold = (s) => sim.harvestPreview(s).find((e) => e.plot === 0).amount;
+  assert.equal(gold({ ...base, runes: ['twin_berry'] }), Math.round(25 * 1.3));
+  assert.ok(sim.courageRate({ ...base, runes: ['courage_pouch'] }) > sim.courageRate(base));
+  const dawn = sim.resolveNight(sim.beginNight(ready(base)), { plotHp: [120], gold: 10, castleRatio: 1 });
+  assert.equal(dawn.runeOffer.length, 3);
+  const picked = sim.chooseRune(dawn, dawn.runeOffer[1]);
+  assert.deepEqual([picked.runes, picked.runeOffer], [[dawn.runeOffer[1]], null]);
+  assert.equal(sim.chooseRune(dawn, 'khong_co').runes.length, 0);
+  const b = { ...withPlots([[7, 'thorn_fence']]), runes: ['oak_shield', 'blaze_dash'] };
+  const s = fight(b);
+  assert.ok(s.mods.structureDamage < 1 && s.mods.dashCooldown < 1);
+  run(s, 0.02, { ...night.idleInput(), dash: true });
+  assert.ok(s.hero.dashCooldown < night.DASH_COOLDOWN * 0.8);
+});
+
+await test('modes: ISO week và luật tuần xoay tự động', () => {
+  assert.deepEqual(modes.isoWeek(new Date(2027, 0, 1)), { year: 2026, week: 53 });
+  assert.deepEqual(modes.isoWeek(new Date(2027, 0, 4)), { year: 2027, week: 1 });
+  assert.equal(modes.weekRule(new Date(2027, 0, 4)), modes.weekRule(new Date(2027, 0, 10)));
+  assert.equal(new Set([0, 1, 2, 3].map((i) => modes.weekRule(new Date(2027, 1, 1 + i * 7)))).size, 4);
+});
+await test('modes: Đêm Vĩnh Hằng không giới hạn đêm, sóng tăng, Trùm theo chu kỳ', () => {
+  const s = sim.createEndless(3, new Date(2027, 0, 4));
+  assert.equal(s.totalNights, Infinity);
+  assert.ok(sim.waveOf(s, 20).threatPower > sim.waveOf(s, 2).threatPower);
+  const every = modes.bossNightEvery(s.run.rule);
+  assert.ok(sim.waveOf(s, every).boss && !sim.waveOf(s, every + 1).boss);
+  assert.equal(modes.bossNightEvery('blood_moon'), 3);
+  const dawn = sim.resolveNight(sim.beginNight(ready({ ...s, nightNumber: 40 })), { plotHp: [], gold: 0, castleRatio: 1 });
+  assert.equal(dawn.nightNumber, 41);
+});
+await test('modes: Săn Boss Trăng Máu seed theo ngày, 90 giây, đội hình dựng sẵn thắng được', () => {
+  assert.deepEqual(modes.dailyChallenge('2027-01-02'), modes.dailyChallenge('2027-01-02'));
+  const days = Array.from({ length: 40 }, (_, i) => modes.dailyChallenge(modes.dateKey(new Date(2027, 0, 1 + i))));
+  assert.equal(new Set(days.map((d) => d.boss)).size, 6);
+  assert.ok(days.every((d) => new Set(d.mods).size === 3));
+  const { bot } = botModule;
+  let won = 0;
+  for (let i = 0; i < 8; i++) {
+    const b = sim.createDaily(days[i].date);
+    assert.ok(b.plots.filter(Boolean).length >= 5);
+    const s = fight(b);
+    assert.equal(s.timeLimit, modes.DAILY_SECONDS);
+    run(s, 100, night.idleInput(), bot);
+    assert.notEqual(s.result, 'running');
+    assert.ok(s.time <= modes.DAILY_SECONDS + 0.1);
+    if (s.result === 'won') won++;
+  }
+  assert.ok(won >= 6, `${won}/8`);
+  const late = fight(sim.createDaily(days[0].date));
+  late.time = modes.DAILY_SECONDS;
+  run(late, 0.02);
+  assert.equal(late.result, 'lost');
+});
+
+await test('story: 12 đoạn mở/kết, khung 2–3, chữ đủ khung ở 12 ngôn ngữ, khóa theo tiến độ', async () => {
+  assert.equal(story.STORY_IDS.length, 12);
+  for (const l of WANT) {
+    const m = (await load(`/src/i18n/locales/${l}.ts`)).default;
+    for (const id of story.STORY_IDS) {
+      const n = story.STORIES[id].length;
+      assert.ok(n >= 2 && n <= 3, id);
+      if (id !== 'c1_in') assert.equal(m.season.stories[id].length, n, `${l}:${id}`);
+    }
+    assert.equal(Object.keys(m.season.runes).length, 12);
+  }
+  assert.ok(story.storyUnlocked('c2_in', 6, []) && !story.storyUnlocked('c2_in', 5, []));
+  assert.ok(story.storyUnlocked('c2_out', 11, [1, 2]) && !story.storyUnlocked('c2_out', 10, [1]));
+});
+await test('storage: migration từ save Prompt 1–3, mở tướng/mảnh/Boss, thưởng ngày một lần, URL mới chỉ đọc', () => {
+  const old = storage.migrate({ version: 1, unlockedLevel: 16, levelStars: { 5: 3, 10: 2, 15: 1 }, selectedHero: 'mien_lac', seenStoryChapters: [1] });
+  assert.deepEqual(old.unlockedHeroes.sort(), ['mien_lac', 'tram_son', 'xich_vi']);
+  assert.deepEqual(old.discoveredShards, ['dawn', 'noon', 'dusk']);
+  assert.deepEqual(old.defeatedBosses, ['iron_fang', 'night_dancer', 'smoke_monkey']);
+  assert.deepEqual(old.chapterStars, { 1: 3, 2: 2, 3: 1 });
+  assert.deepEqual([old.selectedHero, old.seenStoryIds, old.bestEndlessNight, old.dailyBestScore], ['mien_lac', ['c1_in'], 0, 0]);
+  assert.equal(storage.migrate({ selectedHero: 'ngan_da' }).selectedHero, 'xich_vi');
+  assert.equal(storage.migrate({ unlockedLevel: 30, levelStars: { 30: 2 } }).discoveredShards.length, 5);
+  assert.deepEqual(storage.applyVictory(storage.migrate({ unlockedLevel: 10 }), 10, 2).save.unlockedHeroes.sort(), ['tram_son', 'xich_vi']);
+  const day = '2027-01-02';
+  const first = storage.claimDaily(storage.defaultSave(), day, 500, day);
+  assert.equal(first.reward.crowns, modes.DAILY_REWARD.crowns);
+  const again = storage.claimDaily(first.save, day, 900, day);
+  assert.deepEqual([again.reward.crowns, again.save.dailyBestScore], [0, 900]);
+  assert.equal(storage.recordEndless(storage.recordEndless(first.save, 7), 3).bestEndlessNight, 7);
+  assert.deepEqual(storage.migrate(JSON.parse(JSON.stringify(again.save))), again.save);
+  for (const q of ['?hero=tram_son', '?boss=2', '?mode=endless', '?mode=daily', '?runes=1', '?story=4']) assert.equal(storage.writeSave(first.save, q, memory()), false, q);
 });
 
 await server.close();

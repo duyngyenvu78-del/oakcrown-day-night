@@ -1,14 +1,16 @@
 // HUD chiến đấu: thanh trên, joystick động, cụm kỹ năng, mũi tên rìa màn, popup.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ModalId } from '../App';
-import { BIOME_IDS, LEVELS } from '../game/catalog';
+import { BIOME_IDS, BOSSES, LEVELS } from '../game/catalog';
 import type { BattleState } from '../game/daySim';
-import { DASH_COOLDOWN, nightProgress, RAIN, remainingEnemies, REPAIR, ROAR, skillReady } from '../game/night/nightSim';
-import { useI18n } from '../i18n';
+import { DASH_COOLDOWN, isBoss, nightProgress, remainingEnemies, REPAIR, skillReady } from '../game/night/nightSim';
+import type { BossId } from '../game/types';
+import { format, useI18n } from '../i18n';
+import { RuneChips } from '../ui/RuneChips';
 import type { NightAction } from './nightRunner';
 import type { NightController } from './useNightController';
 
-const KEYS: Record<string, NightAction> = { Space: 'dash', Digit1: 'roar', KeyQ: 'roar', Digit2: 'rain', KeyE: 'rain', KeyR: 'repair', KeyJ: 'attack' };
+const KEYS: Record<string, NightAction> = { Space: 'dash', Digit1: 'roar', KeyQ: 'roar', Digit2: 'rain', KeyE: 'rain', KeyR: 'repair', KeyJ: 'attack', Digit3: 'trap', KeyT: 'trap' };
 const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const STICK_RADIUS = 52;
 
@@ -88,11 +90,22 @@ export function NightHud({ night, battle, onModal, onLobby, onNextLevel }: Props
   };
 
   const castle = Math.max(0, s.castleHp / s.castleMax);
-  const chapterText = m.chapters[BIOME_IDS[battle.chapterIndex]!];
+  const ui = m.season.ui;
+  const hero = h.def;
+  const heroText = m.heroes[hero.id];
+  const short = m.season.short[hero.id];
+  const bossName = (id: BossId) => m.chapters[BIOME_IDS[BOSSES.findIndex((b) => b.id === id)]!][2];
   const boss = s.boss?.alive ? s.boss : null;
-  const title = m.day.stageNight.replace('{n}', String(battle.levelNumber)).replace('{a}', String(battle.nightNumber)).replace('{b}', String(battle.totalNights));
+  const mode = battle.run?.mode ?? 'campaign';
+  const title =
+    mode === 'endless'
+      ? format(ui.nightN, { n: battle.nightNumber })
+      : mode === 'daily'
+        ? ui.daily
+        : m.day.stageNight.replace('{n}', String(battle.levelNumber)).replace('{a}', String(battle.nightNumber)).replace('{b}', String(battle.totalNights));
+  const chapterBoss = battle.run?.boss ?? BOSSES[battle.chapterIndex]!.id;
 
-  const skill = (action: NightAction, icon: string, label: string, ready: boolean, cooling: number) => (
+  const skill = (action: NightAction, icon: string, label: string, ready: boolean, cooling: number, full = label) => (
     <button
       className={`btn skill skill--${action}${ready ? ' skill--ready' : ''}`}
       style={{ '--cd': `${Math.round(Math.min(1, Math.max(0, cooling)) * 100)}%` } as React.CSSProperties}
@@ -100,7 +113,7 @@ export function NightHud({ night, battle, onModal, onLobby, onNextLevel }: Props
         e.preventDefault();
         runner.press(action);
       }}
-      aria-label={label}
+      aria-label={full}
       data-qa={action}
     >
       <span aria-hidden="true">{icon}</span>
@@ -128,8 +141,8 @@ export function NightHud({ night, battle, onModal, onLobby, onNextLevel }: Props
         <div className="topbar__title nightbar__title">
           <strong>{title}</strong>
           {boss ? (
-            <div className="bossbar" role="meter" aria-label={chapterText[2]} aria-valuenow={Math.round((boss.hp / boss.maxHp) * 100)}>
-              <small>👑 {chapterText[2]}</small>
+            <div className="bossbar" role="meter" aria-label={bossName(boss.kind as BossId)} aria-valuenow={Math.round((boss.hp / boss.maxHp) * 100)}>
+              <small>👑 {bossName(boss.kind as BossId)}</small>
               <i><em style={{ width: `${(boss.hp / boss.maxHp) * 100}%` }} /></i>
             </div>
           ) : (
@@ -138,12 +151,13 @@ export function NightHud({ night, battle, onModal, onLobby, onNextLevel }: Props
         </div>
         <div className="nightbar__right">
           <span className="chip" aria-label={`${m.day.berries}: ${s.gold}`}>🍓 {s.gold}</span>
+          {s.timeLimit > 0 && <span className="chip chip--timer" aria-label={format(ui.timeLeft, { n: Math.ceil(s.timeLimit - s.time) })}>⏱ {Math.max(0, Math.ceil(s.timeLimit - s.time))}</span>}
           <span className="chip" aria-label={`${m.night.enemiesLeft}: ${remainingEnemies(s)}`}>🐺 {remainingEnemies(s)}</span>
         </div>
       </header>
 
-      {runner.toast && <p key={runner.toast.seq} className="warnToast" role="status">⚠️ {m.night[runner.toast.key]}</p>}
-      {h.down > 0 && <p className="recover">💤 {m.night.recovering.replace('{n}', String(Math.ceil(h.down)))}</p>}
+      {runner.toast && <p key={runner.toast.seq} className="warnToast" role="status">⚠️ {format(m.night[runner.toast.key], { name: runner.toast.boss && isBoss(runner.toast.boss) ? bossName(runner.toast.boss) : '' })}</p>}
+      {h.down > 0 && <p className="recover">💤 {format(m.night.recovering, { name: heroText[0], n: Math.ceil(h.down) })}</p>}
       {runner.marks.map((mark, i) => (
         <div key={i} className="edge" style={{ left: mark.x, top: mark.y }} aria-hidden="true">
           <i style={{ transform: `rotate(${mark.angle}rad) translateX(24px)` }}>➤</i>
@@ -151,9 +165,10 @@ export function NightHud({ night, battle, onModal, onLobby, onNextLevel }: Props
         </div>
       ))}
 
-      <div className="nighthud__pad">
-        {skill('rain', '🏹', m.night.rain, skillReady(s, 'rain'), h.rainCooldown / RAIN.cooldown)}
-        {skill('roar', '🦊', m.night.roar, skillReady(s, 'roar'), h.roarCooldown / ROAR.cooldown)}
+      <div className={`nighthud__pad${hero.id === 'mien_lac' ? ' nighthud__pad--trap' : ''}`}>
+        {skill('rain', hero.skills[1].icon, short[1], skillReady(s, 'rain'), h.rainCooldown / hero.skills[1].cooldown, heroText[6])}
+        {skill('roar', hero.skills[0].icon, short[0], skillReady(s, 'roar'), h.roarCooldown / hero.skills[0].cooldown, heroText[4])}
+        {hero.id === 'mien_lac' && skill('trap', '🪤', ui.trap, h.traps > 0, h.traps > 0 ? 0 : 1)}
         {skill('repair', '🔨', m.night.patch, s.repairCooldown <= 0 && s.gold >= REPAIR.cost, s.repairCooldown / REPAIR.cooldown)}
         {skill('dash', '💨', m.night.dash, h.dashCooldown <= 0, h.dashCooldown / DASH_COOLDOWN)}
         {skill('attack', '⚔️', m.night.attack, false, 0)}
@@ -167,7 +182,9 @@ export function NightHud({ night, battle, onModal, onLobby, onNextLevel }: Props
         <div className="modal nightpop">
           <div className="modal__panel story" role="dialog" aria-modal="true" data-qa={`popup-${popup.kind}`}>
             <header className="modal__head">
-              <h2>{popup.kind === 'pause' ? m.night.pause : popup.kind === 'victory' ? m.night.victory : m.night.defeat}</h2>
+              <h2>
+                {popup.kind === 'pause' ? m.night.pause : popup.kind === 'victory' ? m.night.victory : popup.kind === 'daily' ? ui.dailyWin : mode === 'daily' ? ui.dailyLose : m.night.defeat}
+              </h2>
               {popup.kind === 'pause' && <button className="btn btn--icon" onClick={() => onModal('settings')} aria-label={t('settings')}>⚙️</button>}
             </header>
             <div className="modal__body">
@@ -176,26 +193,45 @@ export function NightHud({ night, battle, onModal, onLobby, onNextLevel }: Props
                   <p className="stars" aria-label={`${popup.stars}/3`}>{[1, 2, 3].map((n) => <span key={n} className={n <= popup.stars ? 'on' : ''}>★</span>)}</p>
                   <p className="nightpop__line">{m.night.castleLeft.replace('{p}', String(popup.castle))}</p>
                   <p className="nightpop__line">👑 {t('crowns')} +{popup.reward.crowns} · ✨ {t('seeds')} +{popup.reward.seeds}</p>
+                  <ul className="unlocks">
+                    {popup.unlocked.shards.map((id) => <li key={id}>💎 {format(ui.shardLit, { name: m.shards[id][0] })}</li>)}
+                    {popup.unlocked.heroes.map((id) => <li key={id}>🎉 {format(ui.heroJoined, { name: m.heroes[id][0] })}</li>)}
+                    {popup.unlocked.modes && <li>♾️ {ui.modesOpened}</li>}
+                  </ul>
                   {popup.levelNumber < LEVELS.length && (
                     <button className="btn btn--primary" onClick={() => onNextLevel(popup.levelNumber + 1)} data-qa="next-level">{m.night.nextLevel}</button>
                   )}
                 </>
               )}
+              {popup.kind === 'daily' && (
+                <>
+                  <p className="nightpop__line nightpop__line--big">{format(ui.score, { n: popup.score })}</p>
+                  <p className="nightpop__line">{m.night.castleLeft.replace('{p}', String(popup.castle))}</p>
+                  <p className="nightpop__line">{popup.reward.crowns ? `👑 +${popup.reward.crowns} · ✨ +${popup.reward.seeds}` : ui.claimed}</p>
+                </>
+              )}
               {popup.kind === 'defeat' && (
                 <>
                   <p className="nightpop__line nightpop__line--big">
-                    {popup.boss !== null ? m.night.bossMiss.replace('{name}', chapterText[2]).replace('{p}', String(popup.boss)) : m.night.nearMiss.replace('{n}', String(popup.enemies))}
+                    {mode === 'endless'
+                      ? format(ui.reached, { n: popup.nights })
+                      : popup.boss !== null
+                        ? m.night.bossMiss.replace('{name}', bossName(chapterBoss)).replace('{p}', String(popup.boss))
+                        : m.night.nearMiss.replace('{n}', String(popup.enemies))}
                   </p>
                   <button className="btn btn--primary" onClick={night.retry} data-qa="retry">{m.night.retry}</button>
                 </>
               )}
               {popup.kind === 'pause' && (
                 <>
+                  <RuneChips runes={battle.runes} />
                   <button className="btn btn--primary" onClick={resume} data-qa="resume">{m.night.resume}</button>
                   <button className="btn nightpop__btn" onClick={night.retry} data-qa="retry">{m.night.retry}</button>
                 </>
               )}
-              {popup.kind !== 'victory' && <button className="btn nightpop__btn" onClick={night.rearrange} data-qa="rearrange">{m.night.rearrangeDay}</button>}
+              {popup.kind !== 'victory' && popup.kind !== 'daily' && mode !== 'daily' && (
+                <button className="btn nightpop__btn" onClick={night.rearrange} data-qa="rearrange">{m.night.rearrangeDay}</button>
+              )}
               <button className="btn nightpop__btn" onClick={onLobby} data-qa="to-lobby">{m.night.backLobby}</button>
             </div>
           </div>

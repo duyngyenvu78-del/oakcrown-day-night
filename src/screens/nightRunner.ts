@@ -1,17 +1,20 @@
 // Chạy nightSim theo bước cố định trong vòng lặp của cảnh 3D; gom input, phát âm thanh, báo HUD.
 import { haptic, sfx } from '../audio/sound';
-import { createNight, idleInput, STEP, stepNightCombat, type NightEvent, type NightState } from '../game/night/nightSim';
+import { createNight, idleInput, isBoss, STEP, stepNightCombat, type NightEvent, type NightState } from '../game/night/nightSim';
+import type { BossId } from '../game/types';
 import type { NightSetup } from '../game/daySim';
 import type { OffscreenMark } from '../scene/combat';
 
 export const SLOWMO_SECONDS = 0.9;
-export type NightAction = 'attack' | 'dash' | 'roar' | 'rain' | 'repair';
-export type NightToast = { key: 'warnBat' | 'warnBoar' | 'warnMarten' | 'warnStag' | 'warnBoss'; seq: number } | null;
+export type NightAction = 'attack' | 'dash' | 'roar' | 'rain' | 'repair' | 'trap';
+export type NightToast = { key: 'warnBat' | 'warnBoar' | 'warnMarten' | 'warnStag' | 'warnBoss'; boss?: BossId; seq: number } | null;
 
 const SOUND: Partial<Record<NightEvent['type'], () => void>> = {
   slash: sfx.slash, bow: sfx.bow, shield: sfx.shield, snort: sfx.snort, thud: sfx.thud, stomp: sfx.thud, bat: sfx.bat, roar: sfx.roar,
   rain: sfx.rain, drum: sfx.drum, dash: sfx.swoosh, trap: sfx.stake, repair: sfx.stake, refund: sfx.coins, steal: sfx.error,
   collapse: sfx.undo, bell: sfx.openBell, won: sfx.victory, lost: sfx.defeat,
+  summon: sfx.bat, mist: sfx.snort, blink: sfx.swoosh, freeze: sfx.openBell, phase: sfx.horn, gust: sfx.nightWind, quake: sfx.thud,
+  bastion: sfx.upgrade, herb: sfx.morningBirds, moon: sfx.openBell, wings: sfx.upgrade, snare: sfx.stake, cocoon: sfx.thud, shards: sfx.victory,
 };
 /** giãn cách tối thiểu để âm không chồng thành tiếng ồn (giây) */
 const GAP: Partial<Record<NightEvent['type'], number>> = { bow: 0.12, shield: 0.18, drum: 0.3, slash: 0.1, bat: 1.2 };
@@ -79,7 +82,7 @@ export class NightRunner {
       if (action) input[action] = false;
     }
     const events = this.state.events.splice(0);
-    this.backlog = { events: events.filter((e) => e.type === 'roar' || e.type === 'rain' || e.type === 'hit').slice(-12), dt: Math.min(seconds, 0.18) };
+    this.backlog = { events: events.filter((e) => ['roar', 'rain', 'hit', 'quake', 'moon', 'summon', 'freeze', 'shards', 'snare'].includes(e.type)).slice(-12), dt: Math.min(seconds, 0.18) };
     this.react(events, 1);
     this.onHud();
   }
@@ -99,7 +102,7 @@ export class NightRunner {
     this.acc = Math.min(this.acc + real, STEP * 8);
     while (this.acc >= STEP && s.result === 'running') {
       this.acc -= STEP;
-      for (const a of ['attack', 'dash', 'roar', 'rain', 'repair'] as const) this.input[a] = this.queued.has(a);
+      for (const a of ['attack', 'dash', 'roar', 'rain', 'repair', 'trap'] as const) this.input[a] = this.queued.has(a);
       this.queued.clear();
       stepNightCombat(s, STEP, this.input);
     }
@@ -109,7 +112,9 @@ export class NightRunner {
     if (s.result !== 'running') {
       dt = real * 0.3; // slow-mo đón rạng đông
       this.endClock += real;
-      if (!this.ended && this.endClock >= SLOWMO_SECONDS) {
+      // trận cuối: chờ 5 tia sáng bừng lên
+      const hold = s.result === 'won' && s.boss?.kind === 'eclipse_beast' ? SLOWMO_SECONDS * 3 : SLOWMO_SECONDS;
+      if (!this.ended && this.endClock >= hold) {
         this.ended = true;
         this.onEnd(s.result);
       }
@@ -134,11 +139,14 @@ export class NightRunner {
       if (e.type === 'heroDown' || e.type === 'stomp' || e.type === 'collapse') haptic(this.haptics(), 80);
     }
     // cảnh báo một lần cho mỗi loài nguy hiểm
-    const warn = { bat: 'warnBat', boar: 'warnBoar', smoke_marten: 'warnMarten', ash_stag: 'warnStag', iron_fang: 'warnBoss' } as const;
+    const warn = { bat: 'warnBat', boar: 'warnBoar', smoke_marten: 'warnMarten', ash_stag: 'warnStag' } as const;
     for (const e of this.state.enemies) {
-      if (!e.alive || e.kind === 'shadow_wolf' || this.warned.has(e.kind)) continue;
+      if (!e.alive || this.warned.has(e.kind)) continue;
+      const boss = isBoss(e.kind) ? e.kind : undefined;
+      const key = boss ? ('warnBoss' as const) : warn[e.kind as keyof typeof warn];
+      if (!key) continue;
       this.warned.add(e.kind);
-      this.toast = { key: warn[e.kind], seq: (this.toast?.seq ?? 0) + 1 };
+      this.toast = { key, boss, seq: (this.toast?.seq ?? 0) + 1 };
       break;
     }
   }

@@ -10,6 +10,7 @@ export type ResourceId = 'gold' | 'wood';
 export type BossId = 'iron_fang' | 'night_dancer' | 'smoke_monkey' | 'frost_stag' | 'black_crow' | 'eclipse_beast';
 export type ShardId = 'dawn' | 'noon' | 'dusk' | 'daybreak' | 'wolf_moon';
 export type CaveDir = 'north' | 'east' | 'south' | 'west';
+export type { RuneId } from './runes';
 export type WeatherId = 'fireflies' | 'petals' | 'leaves' | 'mist' | 'snow' | 'eclipse';
 export type StatKey = 'income' | 'damage' | 'block' | 'aura' | 'hold';
 
@@ -37,14 +38,28 @@ export interface BuildingDef {
   branches: [BranchDef, BranchDef];
 }
 
+export interface HeroSkill {
+  id: string;
+  icon: string;
+  rage: number;
+  cooldown: number;
+}
+
 export interface HeroDef {
   id: HeroId;
   tribe: TribeId;
-  unlockChapter: number;
+  /** phải qua màn này mới có tướng (0 = mở sẵn) */
+  unlockLevel: number;
   hp: number;
   attack: number;
   speed: number;
-  skills: [{ id: string; rage: number }, { id: string; rage: number }];
+  avatar: string;
+  /** tầm đánh và giây giữa hai nhát */
+  reach: number;
+  rate: number;
+  flies: boolean;
+  blocksCharge: boolean;
+  skills: [HeroSkill, HeroSkill];
 }
 
 export interface BossDef {
@@ -97,7 +112,15 @@ export interface SaveData {
   languageMode: LanguageMode;
   manualLocale?: string;
   settings: { sound: boolean; haptics: boolean; reducedMotion: boolean };
-  seenStoryChapters?: number[];
+  unlockedHeroes: HeroId[];
+  seenStoryIds: string[];
+  bestEndlessNight: number;
+  lastDailyClaimDate?: string;
+  dailyBestScore: number;
+  discoveredShards: ShardId[];
+  defeatedBosses: BossId[];
+  /** tổng sao theo chương 1–6 */
+  chapterStars: Record<string, number>;
   dayTutorialDone?: boolean;
   /** số sao cao nhất theo số màn 1–30 */
   levelStars?: Record<string, number>;

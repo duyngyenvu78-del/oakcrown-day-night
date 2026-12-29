@@ -10,7 +10,8 @@ import type { Biome } from './biomes';
 import { createCastle, type Castle } from './castle';
 import { bake, basic, glowSprite, groundObjectAt, lambert, mesh, Tinter } from './kit';
 import { createBuildingModel } from './buildings';
-import { createFox } from './props';
+import type { HeroId, ShardId } from '../game/types';
+import { createHero } from './heroModels';
 import { mulberry32 } from './random';
 import type { Textures } from './textures';
 
@@ -42,6 +43,9 @@ export interface World {
   setRunes(indices: readonly number[]): void;
   /** null: chế độ ngắm (mọi cửa đều có mắt sói); mảng: chỉ cửa bị cảnh báo mới sáng */
   setAlerts(dirs: readonly CaveDir[] | null): void;
+  setHero(id: HeroId): void;
+  /** Mảnh Nhật Thạch đã thu hồi, thắp sáng trên Cây Sồi */
+  setShards(ids: readonly ShardId[]): void;
   faceFox(target: readonly [number, number] | null): void;
   /** combat điều khiển Vua Cáo; releaseFox trả về trước cổng */
   driveFox(x: number, y: number, z: number, yaw: number, roll: number, pitch: number): void;
@@ -426,8 +430,10 @@ export function buildWorld(tex: Textures): World {
   /* ---------- lâu đài & Vua Cáo ---------- */
   const castle = createCastle(tex, tint, COURT_TOP);
   root.add(castle.group);
-  const fox = createFox(tex);
-  fox.group.position.set(1.35, COURT_TOP + 0.03, 5.0);
+  let heroId: HeroId = 'xich_vi';
+  let fox = createHero(heroId, tex);
+  const home = () => fox.group.position.set(1.35, COURT_TOP + 0.03, 5.0);
+  home();
   fox.group.scale.setScalar(1.12);
   fox.group.rotation.y = -0.15;
   root.add(fox.group);
@@ -459,6 +465,25 @@ export function buildWorld(tex: Textures): World {
         }
       });
     },
+    setHero(id) {
+      if (id === heroId) return;
+      heroId = id;
+      const old = fox.group;
+      fox = createHero(id, tex);
+      fox.group.position.copy(old.position);
+      fox.group.rotation.copy(old.rotation);
+      fox.group.scale.copy(old.scale);
+      root.remove(old);
+      old.traverse((o) => {
+        const m = o as { geometry?: { dispose(): void }; material?: { dispose(): void } };
+        m.geometry?.dispose();
+        m.material?.dispose();
+      });
+      root.add(fox.group);
+    },
+    setShards(ids) {
+      castle.setShards(ids);
+    },
     driveFox(x, y, z, yaw, roll, pitch) {
       foxDriven = true;
       fox.group.position.set(x, y, z);
@@ -468,7 +493,7 @@ export function buildWorld(tex: Textures): World {
     releaseFox() {
       if (!foxDriven) return;
       foxDriven = false;
-      fox.group.position.set(1.35, COURT_TOP + 0.03, 5.0);
+      home();
       fox.group.rotation.set(0, foxYaw, 0);
       fox.group.scale.setScalar(1.12);
     },

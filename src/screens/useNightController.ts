@@ -3,15 +3,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { sfx } from '../audio/sound';
 import { beginNight, reopenDay, startNightCombat, type BattleState } from '../game/daySim';
 import { nightOutcome, nightStars, remainingEnemies } from '../game/night/nightSim';
-import type { SaveData } from '../game/types';
-import { applyVictory, type Reward } from '../storage';
+import type { HeroId, SaveData } from '../game/types';
+import { DAILY_SECONDS, modesUnlocked } from '../game/modes';
+import { applyVictory, claimDaily, recordEndless, type Reward } from '../storage';
 import { NightRunner } from './nightRunner';
 import type { DayController } from './useDayController';
 
+/** Thứ vừa mở khóa nhờ trận này. */
+export interface Unlocks {
+  heroes: HeroId[];
+  shards: SaveData['discoveredShards'];
+  modes: boolean;
+}
+
 export type NightPopup =
   | { kind: 'pause' }
-  | { kind: 'victory'; stars: number; reward: Reward; levelNumber: number; castle: number }
-  | { kind: 'defeat'; enemies: number; boss: number | null }
+  | { kind: 'victory'; stars: number; reward: Reward; levelNumber: number; castle: number; unlocked: Unlocks }
+  | { kind: 'defeat'; enemies: number; boss: number | null; nights: number }
+  | { kind: 'daily'; score: number; reward: Reward; castle: number }
   | null;
 
 interface Options {
@@ -19,20 +28,21 @@ interface Options {
   day: DayController;
   save: SaveData;
   update: (patch: (s: SaveData) => SaveData) => void;
+  hero: HeroId;
 }
 
-export function useNightController({ active, day, save, update }: Options) {
+export function useNightController({ active, day, save, update, hero }: Options) {
   const [runner, setRunner] = useState<NightRunner | null>(null);
   const [popup, setPopup] = useState<NightPopup>(null);
   const [, setTick] = useState(0);
   const snapshot = useRef<BattleState | null>(null);
   const attempt = useRef(0);
-  const latest = useRef({ day, save });
-  latest.current = { day, save };
+  const latest = useRef({ day, save, hero });
+  latest.current = { day, save, hero };
 
   const start = useCallback(
     (battle: BattleState) => {
-      const setup = startNightCombat(battle);
+      const setup = startNightCombat(battle, latest.current.hero);
       if (!setup) return;
       snapshot.current = battle;
       const next = new NightRunner(setup, battle.gold, () => latest.current.save.settings.haptics, ++attempt.current);
@@ -40,21 +50,38 @@ export function useNightController({ active, day, save, update }: Options) {
       next.onEnd = (result) => {
         const s = next.state;
         next.releaseAll();
+        const mode = battle.run?.mode ?? 'campaign';
         if (result === 'lost') {
           const boss = s.boss?.alive ? Math.max(1, Math.round((s.boss.hp / s.boss.maxHp) * 100)) : null;
-          setPopup({ kind: 'defeat', enemies: remainingEnemies(s), boss });
+          setPopup({ kind: 'defeat', enemies: remainingEnemies(s), boss, nights: battle.nightNumber - 1 });
           return;
         }
         const outcome = nightOutcome(s);
+        const castle = Math.round(outcome.castleRatio * 100);
+        if (mode === 'daily') {
+          const date = battle.run!.date!;
+          const score = Math.max(0, Math.round((DAILY_SECONDS - s.time) * 10)) + castle;
+          const { reward } = claimDaily(latest.current.save, date, score);
+          update((old) => claimDaily(old, date, score).save);
+          setPopup({ kind: 'daily', score, reward, castle });
+          return;
+        }
+        if (mode === 'endless') update((old) => recordEndless(old, battle.nightNumber));
         if (battle.nightNumber < battle.totalNights) {
           setRunner(null);
           latest.current.day.resolve(beginNight(battle), outcome);
           return;
         }
         const stars = nightStars(s);
-        const { reward } = applyVictory(latest.current.save, battle.levelNumber, stars);
+        const before = latest.current.save;
+        const { reward, save: after } = applyVictory(before, battle.levelNumber, stars);
         update((old) => applyVictory(old, battle.levelNumber, stars).save);
-        setPopup({ kind: 'victory', stars, reward, levelNumber: battle.levelNumber, castle: Math.round(outcome.castleRatio * 100) });
+        const unlocked: Unlocks = {
+          heroes: after.unlockedHeroes.filter((id) => !before.unlockedHeroes.includes(id)),
+          shards: after.discoveredShards.filter((id) => !before.discoveredShards.includes(id)),
+          modes: modesUnlocked(after.unlockedLevel) && !modesUnlocked(before.unlockedLevel),
+        };
+        setPopup({ kind: 'victory', stars, reward, levelNumber: battle.levelNumber, castle, unlocked });
       };
       setPopup(null);
       setRunner(next);

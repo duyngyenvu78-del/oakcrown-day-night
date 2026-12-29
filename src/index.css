@@ -403,3 +403,57 @@ h1, h2, h3, h4, .topbar__title strong { font-family: var(--font-head); line-heig
 .hpline i { flex: 1; height: 10px; border-radius: 6px; background: rgba(90, 60, 30, 0.2); overflow: hidden; }
 .hpline em { display: block; height: 100%; background: #c4621f; }
 .banner small { display: block; font-size: 0.85em; color: #9dff8a; }
+
+/* ---------- Mùa 1: truyện, thẻ, tướng, biên niên, chế độ dài ---------- */
+.modal--story { z-index: 14; }
+.story__frame { position: relative; flex: 0 1 auto; min-height: 120px; }
+.storyart { display: block; width: 100%; height: auto; max-height: 42dvh; aspect-ratio: 16 / 9; }
+.story__skip { position: absolute; top: 8px; right: 8px; color: var(--cream); background: rgba(40, 24, 13, 0.82); }
+.story__kicker { font-weight: 800; color: #8a5a20; }
+.story .modal__body { gap: 6px; text-align: center; }
+.story__text { font-size: 1.05em; min-height: 2.8em; }
+.story .modal__body .btn--primary { flex-shrink: 0; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .modal--story .modal__panel { flex-direction: row; width: min(100%, 46rem); }
+  .story__frame { flex: 1.2; align-self: stretch; }
+  .storyart { height: 100%; max-height: none; }
+  .modal--story .modal__body { flex: 1; justify-content: safe center; }
+}
+
+.runepick { width: min(100%, 28rem); }
+.runepick__hint { text-align: center; font-weight: 700; }
+.runecard { width: 100%; justify-content: flex-start; gap: 12px; min-height: var(--tap-main); padding: 8px 12px; text-align: start; color: var(--cream); flex-shrink: 0; }
+.runecard > span:first-child { font-size: 2em; line-height: 1; flex: none; }
+.runecard > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.runecard small { font-size: 0.82em; opacity: 0.92; }
+.runecard--economy { background: linear-gradient(#3f7d46, #27532d); }
+.runecard--building { background: linear-gradient(#4a5a8a, #2c365c); }
+.runecard--hero { background: linear-gradient(#9a4a2a, #62260f); }
+.runechips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.runechips li { display: inline-flex; align-items: center; gap: 1px; padding: 1px 6px; border-radius: 999px; background: var(--glass); border: 1px solid var(--edge); color: var(--cream); font-size: 0.85em; }
+
+.hero__pairs { display: flex; flex-direction: column; gap: 2px; font-size: 0.85em; background: rgba(120, 80, 30, 0.1); border-radius: 8px; padding: 6px 8px; }
+.hero--locked .avatar { filter: grayscale(0.8); }
+.lore { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 10px; }
+.lore__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lore__actions .btn { color: var(--cream); font-size: 0.88em; }
+.mode__chapters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mode__chapters .btn { color: var(--cream); font-size: 0.9em; }
+.mode__chapters .btn[aria-pressed='true'] { color: var(--ink); }
+.mode__line { text-align: center; font-weight: 800; }
+.mode__mods { display: flex; flex-direction: column; gap: 4px; }
+.modal__body > .btn--primary { flex-shrink: 0; }
+.modal__body > .card { flex-shrink: 0; }
+
+.picker__modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
+.modebtn { gap: 6px; font-size: 0.82em; font-weight: 800; min-width: 0; }
+.modebtn span { font-size: 1.2em; }
+.modebtn--locked { opacity: 0.6; }
+.weather { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: max-content; max-width: 100%; text-align: center; font-size: 0.78em; font-weight: 700; padding: 3px 12px; border-radius: 14px; background: rgba(30, 18, 10, 0.66); pointer-events: none; }
+.day__runes { position: absolute; top: 0; left: 0; right: 0; }
+.banner ~ .day__runes { top: 56px; }
+.skill--trap { grid-area: trap; width: 56px; height: 56px; align-self: center; }
+.nighthud__pad--trap { grid-template-areas: 'trap rain roar' 'repair dash attack' 'rage rage rage'; }
+.chip--timer { color: #ffd1c4; }
+.unlocks { display: flex; flex-direction: column; gap: 2px; text-align: center; font-weight: 800; color: #1f6a2a; }
+.mode__start { position: sticky; bottom: -6px; }

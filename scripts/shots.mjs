@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 import { openChrome, sleep } from './cdp.mjs';
 
-const OUT = process.env.SHOTS_DIR ?? '/dev/shm/oakcrown-p3';
+const OUT = process.env.SHOTS_DIR ?? '/dev/shm/oakcrown-p4';
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 mkdirSync(OUT, { recursive: true });
 
@@ -124,7 +124,154 @@ const until = async (cond, { hero, keep, chase } = {}) => {
   if (!ok) throw new Error(`không đạt: ${cond}`);
   await sleep(1500);
 };
+/** save đã phá trọn Mùa 1 (chỉ trong hồ sơ Chrome tạm của QA) */
+const fullSave = { version: 2, unlockedLevel: 30, levelStars: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 3])), seenStoryIds: [], bestEndlessNight: 12, settings: { sound: false, haptics: false, reducedMotion: false } };
+const seed = async (save) => {
+  await open('?lang=vi');
+  await chrome.evaluate(save ? `localStorage.setItem('oakcrown.save', ${JSON.stringify(JSON.stringify(save))})` : `localStorage.removeItem('oakcrown.save')`);
+};
+const scrollModal = async (top) => {
+  await chrome.evaluate(`document.querySelector('.modal__body').scrollTop=${top}`);
+  await sleep(400);
+};
+const night = async (query, seconds, lang = 'vi', hero) => {
+  await openNight(query, lang);
+  await advance(seconds, hero ? { hero } : {});
+};
+const keepAlive = 's.castleHp=s.castleMax; s.hero.hp=s.hero.maxHp;';
+
 const scenarios = {
+  async 'p4-lobby'() {
+    await resize(390, 844);
+    await seed(fullSave);
+    await open('?lang=vi&chapter=1&tod=0.3');
+    await shot('lobby-shards-day');
+    await open('?lang=vi&chapter=6&tod=0.82');
+    await shot('lobby-shards-night');
+    await click('hero');
+    await shot('hero-1');
+    await scrollModal(700);
+    await shot('hero-2');
+    await scrollModal(1500);
+    await shot('hero-3');
+    await click('close');
+    await click('codex');
+    await shot('codex-lore');
+    await scrollModal(1100);
+    await shot('codex-shards');
+    await scrollModal(1900);
+    await shot('codex-bestiary');
+    await seed(null);
+    await open('?lang=vi&chapter=1');
+    await shot('lobby-new-player');
+  },
+  async 'p4-story'() {
+    await resize(390, 844);
+    for (const c of [1, 2, 3, 4, 5, 6]) {
+      await open(`?lang=vi&story=${c}`);
+      for (let i = 0; i < 6; i++) {
+        await shot(`story-c${c}-${i}`);
+        const label = await chrome.evaluate(`document.querySelectorAll('.story__dots')[0].textContent`);
+        const left = label.split(' ').length - 1 - label.split(' ').indexOf('●');
+        if (!left) break;
+        await click('story-next');
+      }
+    }
+  },
+  async 'p4-runes'() {
+    for (const [w, h] of [[390, 844], [844, 390]]) {
+      await resize(w, h);
+      await open('?runes=1&lang=vi');
+      await shot(`runes-${w}`);
+      await click('rune-0');
+      await sleep(2800);
+      await shot(`runes-picked-${w}`);
+    }
+  },
+  async 'p4-heroes'() {
+    await resize(390, 844);
+    for (const h of ['tram_son', 'mien_lac', 'ngan_da']) {
+      await night(`night=1&level=4&hero=${h}`, 7);
+      await shot(`hero-night-${h}`);
+      await qa(`const s=r.state; s.hero.rage=100; s.hero.roarCooldown=0; r.qaStep(0.5,'roar')`);
+      await shot(`hero-skill-${h}`);
+    }
+    await resize(844, 390);
+    await night('night=1&level=4&hero=mien_lac', 6);
+    await qa(`r.qaStep(0.3,'trap')`);
+    await shot('hero-land-mien');
+  },
+  async 'p4-bosses'() {
+    for (const [w, h] of [[390, 844], [1024, 768]]) {
+      await resize(w, h);
+      for (const b of [2, 3, 4, 5, 6]) {
+        await openNight(`boss=${b}`);
+        await until('s.boss&&s.boss.alive', { keep: true });
+        // đưa Boss ra giữa sân để thấy trọn mô hình
+        await qa(`const s=r.state; for(let i=0;i<20;i++){${keepAlive} r.qaStep(0.1)} const b=s.boss; b.x=Math.sign(b.x)*(Math.abs(b.x)>2?9:0); b.z=Math.abs(b.z)>2?Math.sign(b.z)*9:0; b.state='walk'; b.stun=0; b.special=0.05; s.hero.down=0; s.hero.x=b.x*0.6+2.2; s.hero.z=b.z*0.6; for(let i=0;i<4;i++){${keepAlive} r.qaStep(0.1)}`);
+        await sleep(1600);
+        await shot(`boss${b}-${w}`);
+        if (b === 4) {
+          await qa(`const s=r.state; s.boss.special=0; s.boss.state='walk'; s.boss.stun=0; r.qaStep(0.3)`);
+          await shot(`boss4-windup-${w}`);
+          await qa(`${keepAlive.replace(/s\./g, 'r.state.')} r.qaStep(2.1)`);
+          await shot(`boss4-frozen-${w}`);
+        }
+        if (b === 6) {
+          await qa(`const s=r.state; s.boss.hp=s.boss.maxHp*0.5; s.boss.special=0; r.qaStep(0.1); s.boss.special=0; for(let i=0;i<22;i++){${keepAlive} r.qaStep(0.1)}`);
+          await shot(`boss6-lock-${w}`);
+          await qa(`const s=r.state; s.boss.hp=0.5; s.castleHp=s.castleMax; const e=s.boss; s.hero.x=e.x+1.2; s.hero.z=e.z; s.hero.down=0; for(let i=0;i<8&&s.result==='running';i++){r.qaStep(0.1,'attack')}`);
+          for (let i = 0; i < 6; i++) await qa(`r.qaStep(0.1)`);
+          await shot(`boss6-light-${w}`);
+        }
+      }
+    }
+  },
+  async 'p4-modes'() {
+    await seed(fullSave);
+    for (const [w, h] of [[375, 667], [390, 844], [844, 390], [768, 1024], [1024, 768]]) {
+      await resize(w, h);
+      for (const mode of ['endless', 'daily']) {
+        await open(`?lang=vi&mode=${mode}`);
+        await shot(`${mode}-${w}x${h}`);
+        await click('mode-start');
+        if (mode === 'daily') await waitFor(`document.querySelector('.nighthud')`, 30000);
+        await sleep(mode === 'daily' ? 2500 : 600);
+        await settle();
+        await shot(`${mode}-play-${w}x${h}`);
+      }
+      await open('?lang=vi&chapter=2');
+      await shot(`picker-${w}x${h}`);
+    }
+    await seed(null);
+  },
+  async 'p4-i18n'() {
+    await resize(375, 667);
+    await seed(fullSave);
+    for (const l of ['vi', 'de', 'ja', 'th']) {
+      await open(`?lang=${l}&chapter=5`);
+      await shot(`i18n-${l}-lobby`);
+      await click('hero');
+      await shot(`i18n-${l}-hero`);
+      await click('close');
+      await click('codex');
+      await shot(`i18n-${l}-codex`);
+      await click('close');
+      await open(`?lang=${l}&story=4`);
+      await shot(`i18n-${l}-story`);
+      await open(`?lang=${l}&runes=1`);
+      await shot(`i18n-${l}-runes`);
+      for (const mode of ['endless', 'daily']) {
+        await open(`?lang=${l}&mode=${mode}`);
+        await shot(`i18n-${l}-${mode}`);
+      }
+      await night('night=1&level=4&hero=ngan_da', 5, l);
+      await shot(`i18n-${l}-night`);
+      await click('pause');
+      await shot(`i18n-${l}-pause`);
+    }
+    await seed(null);
+  },
   async 'phone-flow'() {
     await resize(390, 844);
     await open('?lang=vi&tod=0.6');
@@ -199,7 +346,7 @@ const scenarios = {
     await qa(`for(const t of r.state.structures) if(t.id==='owl_tower') t.hp=0`);
     await until(`s.enemies.some(e=>e.alive&&e.kind==='smoke_marten'&&e.revealed&&Math.hypot(e.x,e.z)<10.5)`, { hero: [3, -12.5], keep: true });
     await shot('390-marten');
-    await openNight('night=1&chapter=3');
+    await openNight('night=1&chapter=4');
     await until(`s.shots.some(x=>x.alive&&x.hostile)`, { hero: [3, -6], keep: true });
     await shot('390-stag');
   },
@@ -238,6 +385,9 @@ const scenarios = {
     await openNight('night=1&level=5&night=1');
     const [ruined, hurt] = await chrome.evaluate(`window.oakcrownQA.runner().state.structures.slice(0,2).map(t=>t.plot)`);
     await qa(`const s=r.state; const [a,b]=s.structures; a.hp=0; b.hp=b.maxHp*0.4; for(const e of s.enemies){e.alive=false;e.hp=0;e.spawnAt=-1}; r.paused=false`);
+    // đêm thắng mở bảng chọn Thẻ Cổ Ngữ trước khi về pha ngày
+    await waitFor(`document.querySelector('[data-qa="runes"]')`, 40000);
+    await click('rune-0');
     await waitFor(`document.querySelector('.actionbar')`, 40000);
     await settle();
     await tapPlot(ruined);

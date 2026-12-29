@@ -1,9 +1,13 @@
 import type { Synergies } from '../daySim';
-import type { BuildingId, CaveDir, EnemyId } from '../types';
+import type { BossStats } from '../bosses';
+import type { WeatherRule } from '../levels';
+import type { GameMode, RunSpec } from '../modes';
+import type { Mods } from '../runes';
+import type { BossId, BuildingId, CaveDir, EnemyId, HeroDef, WeatherId } from '../types';
 import type { SpatialGrid } from './grid';
 
-export type EnemyKind = EnemyId | 'iron_fang';
-export type EnemyState = 'walk' | 'windup' | 'charge' | 'stomp' | 'flee';
+export type EnemyKind = EnemyId | BossId | 'crow_shade';
+export type EnemyState = 'walk' | 'windup' | 'charge' | 'stomp' | 'flee' | 'blink' | 'freeze';
 
 export interface Enemy {
   id: number;
@@ -38,6 +42,10 @@ export interface Enemy {
   /** boss hở điểm yếu */
   exposed: number;
   dashHit: number;
+  /** kén đen của Hắc Nha: còn kén thì giáp dày */
+  cocoon: number;
+  /** số lần Boss đã tung chiêu */
+  casts: number;
 }
 
 export interface Structure {
@@ -55,6 +63,8 @@ export interface Structure {
   zoneZ: number;
   /** hệ số từ hợp lực & huy ấn */
   power: number;
+  /** giây còn lại bị đóng băng */
+  frozen: number;
 }
 
 export interface Guard {
@@ -72,6 +82,8 @@ export interface Guard {
   flash: number;
   iron: boolean;
   hammer: boolean;
+  /** Sói Tro đồng minh (Chương 6) */
+  ally: boolean;
 }
 
 export interface Shot {
@@ -86,9 +98,16 @@ export interface Shot {
   tz: number;
   speed: number;
   dmg: number;
+  /** mũi tên của tướng (tích Nộ) */
+  hero: boolean;
 }
 
 export interface Hero {
+  def: HeroDef;
+  /** giây còn lại được Khiên Địa Chấn giảm sát thương */
+  armor: number;
+  /** số bẫy khẩn cấp còn trong đêm */
+  traps: number;
   x: number;
   z: number;
   yaw: number;
@@ -118,11 +137,14 @@ export interface Rain {
   z: number;
   time: number;
   ticks: number;
+  /** mưa tên của Xích Vĩ hoặc quả nổ của Miên Lạc */
+  kind: 'arrow' | 'bomb';
 }
 
 export type NightEventType =
   | 'slash' | 'hit' | 'kill' | 'bow' | 'shield' | 'snort' | 'thud' | 'bat' | 'roar' | 'rain' | 'rainTick' | 'drum' | 'dash'
-  | 'heroDown' | 'heroUp' | 'steal' | 'refund' | 'trap' | 'repair' | 'interrupt' | 'stomp' | 'bell' | 'collapse' | 'won' | 'lost';
+  | 'heroDown' | 'heroUp' | 'steal' | 'refund' | 'trap' | 'repair' | 'interrupt' | 'stomp' | 'bell' | 'collapse' | 'won' | 'lost'
+  | 'summon' | 'mist' | 'blink' | 'freeze' | 'phase' | 'gust' | 'quake' | 'bastion' | 'herb' | 'moon' | 'wings' | 'snare' | 'cocoon' | 'shards';
 export interface NightEvent {
   type: NightEventType;
   x: number;
@@ -139,8 +161,9 @@ export interface NightInput {
   roar: boolean;
   rain: boolean;
   repair: boolean;
+  trap: boolean;
 }
-export const idleInput = (): NightInput => ({ mx: 0, mz: 0, attack: false, dash: false, roar: false, rain: false, repair: false });
+export const idleInput = (): NightInput => ({ mx: 0, mz: 0, attack: false, dash: false, roar: false, rain: false, repair: false, trap: false });
 
 export interface NightState {
   levelNumber: number;
@@ -165,4 +188,26 @@ export interface NightState {
   events: NightEvent[];
   result: 'running' | 'won' | 'lost';
   grid: SpatialGrid;
+  mode: GameMode;
+  run?: RunSpec;
+  weather: WeatherId;
+  rule: WeatherRule;
+  mods: Mods;
+  /** bảng chỉ số quái của trận (đã áp điều chỉnh chế độ) */
+  stats: Record<EnemyKind, BossStats>;
+  hpScale: number;
+  dmgScale: number;
+  dirs: CaveDir[];
+  /** 0 = không giới hạn */
+  timeLimit: number;
+  /** giây còn lại: sương của Vũ Đêm, gió tạt đuốc, Thành Lũy, Cánh Bạc, lộ hình toàn bản đồ */
+  mist: number;
+  gust: number;
+  bastion: number;
+  wings: number;
+  reveal: number;
+  gustClock: number;
+  frostTargets: number[];
+  lock: { quadrant: number; windup: number; time: number } | null;
+  bossPhase: number;
 }

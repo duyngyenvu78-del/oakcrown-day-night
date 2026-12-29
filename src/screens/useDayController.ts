@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { haptic, sfx } from '../audio/sound';
 import { ENEMIES } from '../game/catalog';
 import * as sim from '../game/daySim';
-import type { BuildingId, CaveDir, SaveData } from '../game/types';
+import type { BuildingId, CaveDir, RuneId, SaveData } from '../game/types';
 import type { DayVisual } from '../scene/dayLayer';
 
 const DUSK_SECONDS = 7;
@@ -61,6 +61,7 @@ export function useDayController({ active, paused, initial, save, update }: Opti
   }, []);
 
   const phase = battle?.phase;
+  const choosing = !!battle?.runeOffer;
 
   // đồng hồ mềm của ban ngày (chỉ ảnh hưởng thưởng Dũng Khí)
   useEffect(() => {
@@ -83,15 +84,15 @@ export function useDayController({ active, paused, initial, save, update }: Opti
   }, [active, phase]);
 
   useEffect(() => {
-    if (!active || phase !== 'dawn') return;
+    if (!active || phase !== 'dawn' || choosing) return;
     const timer = setTimeout(() => setBattle((b) => b && sim.startDay(b)), DAWN_SECONDS * 1000);
     return () => clearTimeout(timer);
-  }, [active, phase]);
+  }, [active, phase, choosing]);
 
   const wave = useMemo(
     () => (battle ? sim.getWavePreview(battle) : null),
     // chỉ tính lại khi thế trận đổi, không theo từng nhịp đồng hồ
-    [battle?.plots, battle?.nightNumber, battle?.levelNumber],
+    [battle?.plots, battle?.nightNumber, battle?.levelNumber, battle?.run],
   );
   const synergies = useMemo(() => (battle ? sim.computeSynergies(battle.plots) : null), [battle?.plots]);
 
@@ -161,6 +162,18 @@ export function useDayController({ active, paused, initial, save, update }: Opti
     layout,
     setLayout,
     start,
+    /** vào một thế trận dựng sẵn (chế độ dài) */
+    load(next: sim.BattleState) {
+      setBattle(next);
+      setSelected(null);
+      setPanel(null);
+      setDusk(0);
+      setHarvest((h) => ({ seq: h.seq, events: [] }));
+    },
+    chooseRune(id: RuneId) {
+      sfx.upgrade();
+      setBattle((b) => b && sim.chooseRune(b, id));
+    },
     finishTutorial,
     replace(next: sim.BattleState) {
       setBattle(next);

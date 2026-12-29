@@ -1,7 +1,8 @@
 import type { ModalId } from '../App';
-import { BIOME_IDS, levelByOrdinal } from '../game/catalog';
+import { BIOME_IDS, CHAPTERS, levelByOrdinal } from '../game/catalog';
 import { courageRate, DIRS } from '../game/daySim';
-import { useI18n } from '../i18n';
+import { format, useI18n } from '../i18n';
+import { RuneChips } from '../ui/RuneChips';
 import { AnimatedNumber } from '../ui/AnimatedNumber';
 import { BuildSheet } from '../ui/BuildSheet';
 import { RadarPanel, SynergyPanel } from '../ui/DayPanels';
@@ -24,8 +25,13 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
   const alerted = DIRS.filter((d) => wave.boss?.dir === d || wave.groups.some((g) => g.dir === d));
   const nextDir = alerted[((day.look ? alerted.indexOf(day.look.dir) : -1) + 1) % alerted.length];
   const icon = building ? '☀️' : '🌅';
-  const title = m.day.stageNight.replace('{n}', String(battle.levelNumber)).replace('{a}', String(battle.nightNumber)).replace('{b}', String(battle.totalNights));
+  const endless = battle.run?.mode === 'endless';
+  const title = endless
+    ? format(m.season.ui.nightN, { n: battle.nightNumber })
+    : m.day.stageNight.replace('{n}', String(battle.levelNumber)).replace('{a}', String(battle.nightNumber)).replace('{b}', String(battle.totalNights));
   const level = levelByOrdinal(battle.levelNumber);
+  const weather = CHAPTERS[battle.chapterIndex]!.weather;
+  const subtitle = endless ? m.season.ui.endless : m.chapters[BIOME_IDS[level.chapter - 1]!][4 + level.index - 1];
   const sheet =
     !building ? null
     : day.panel === 'radar' ? <RadarPanel day={day} />
@@ -44,7 +50,7 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
         <button className="btn btn--icon daybar__back" onClick={onBack} aria-label={t('back')} data-qa="back">←</button>
         <div className="topbar__title daybar__title">
           <strong>{title} <span aria-hidden="true">{icon}</span></strong>
-          <small>{m.chapters[BIOME_IDS[level.chapter - 1]!][4 + level.index - 1]}</small>
+          <small>{subtitle}</small>
         </div>
         <button className="btn btn--icon daybar__gear" onClick={() => onModal('settings')} aria-label={t('settings')} data-qa="settings">⚙️</button>
         <div className="daybar__res">
@@ -67,6 +73,10 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
           </p>
         )}
         {battle.phase === 'dusk' && <p className="hint">{t('skipHint')}</p>}
+        {building && !sheet && day.step === null && <p className="weather">{m.season.weather[weather]}</p>}
+        <div className="day__runes">
+          <RuneChips runes={battle.runes} />
+        </div>
       </div>
 
       {sheet}
