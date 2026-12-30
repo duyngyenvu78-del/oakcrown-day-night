@@ -1,6 +1,6 @@
 // Kiểm lõi: i18n, Geo-IP 4 tầng, catalog, timeCycle, storage, api/geo.
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
@@ -116,7 +116,7 @@ await test('tham số URL xem thử không ghi đè localStorage', () => {
   assert.equal(d.urlOverride('?country=TH'), 'th');
   assert.equal(d.urlOverride('?lang=de'), 'de');
   assert.equal(d.urlOverride('?lang=ru'), null);
-  for (const q of ['?lang=de', '?country=JP', '?chapter=2', '?tod=0.82', '?preview=1', '?capture=1']) {
+  for (const q of ['?lang=de', '?country=JP', '?chapter=2', '?tod=0.82', '?preview=1', '?capture=1', '?oak=1', '?qa=1', '?capture=1&scene=boss&chapter=5&clean=1']) {
     const store = memory('{"crowns":7}');
     assert.equal(storage.writeSave(storage.defaultSave(), q, store), false, q);
     assert.equal(store.map.get(storage.SAVE_KEY), '{"crowns":7}', q);
@@ -131,7 +131,7 @@ await test('storage: mặc định người mới, migration an toàn', () => {
   assert.deepEqual(storage.loadSave(memory('{hỏng')), s);
   assert.deepEqual(storage.loadSave(null), s);
   const m = storage.migrate({ crowns: -5, unlockedLevel: 999, selectedHero: 'x', settings: { sound: false, haptics: 'y' }, lives: 4 });
-  assert.deepEqual([m.version, m.crowns, m.unlockedLevel, m.selectedHero, m.settings.sound, m.settings.haptics, m.lives], [2, 0, 30, 'xich_vi', false, true, 4]);
+  assert.deepEqual([m.version, m.crowns, m.unlockedLevel, m.selectedHero, m.settings.sound, m.settings.haptics, m.lives], [3, 0, 30, 'xich_vi', false, true, 4]);
   assert.equal(storage.writeSave(s, '', memory('{"version":99}')), false, 'không đè save bản mới hơn');
   const broken = { getItem: () => { throw new Error('chặn'); }, setItem: () => {} };
   assert.deepEqual(storage.loadSave(broken), s);
@@ -981,7 +981,7 @@ await test('story: 12 đoạn mở/kết, khung 2–3, chữ đủ khung ở 12 
 await test('storage: migration từ save Prompt 1–3, mở tướng/mảnh/Boss, thưởng ngày một lần, URL mới chỉ đọc', () => {
   const old = storage.migrate({ version: 1, unlockedLevel: 16, levelStars: { 5: 3, 10: 2, 15: 1 }, selectedHero: 'mien_lac', seenStoryChapters: [1] });
   assert.deepEqual(old.unlockedHeroes.sort(), ['mien_lac', 'tram_son', 'xich_vi']);
-  assert.deepEqual(old.discoveredShards, ['dawn', 'noon', 'dusk']);
+  assert.deepEqual(old.discoveredShards, ['dawn', 'noon']);
   assert.deepEqual(old.defeatedBosses, ['iron_fang', 'night_dancer', 'smoke_monkey']);
   assert.deepEqual(old.chapterStars, { 1: 3, 2: 2, 3: 1 });
   assert.deepEqual([old.selectedHero, old.seenStoryIds, old.bestEndlessNight, old.dailyBestScore], ['mien_lac', ['c1_in'], 0, 0]);
@@ -996,6 +996,139 @@ await test('storage: migration từ save Prompt 1–3, mở tướng/mảnh/Boss
   assert.equal(storage.recordEndless(storage.recordEndless(first.save, 7), 3).bestEndlessNight, 7);
   assert.deepEqual(storage.migrate(JSON.parse(JSON.stringify(again.save))), again.save);
   for (const q of ['?hero=tram_son', '?boss=2', '?mode=endless', '?mode=daily', '?runes=1', '?story=4']) assert.equal(storage.writeSave(first.save, q, memory()), false, q);
+});
+
+/* ---------- Prompt 5 ---------- */
+const oakTree = await load('/src/game/oakTree.ts');
+const quality = await load('/src/game/quality.ts');
+const maxed = () => Object.fromEntries(oakTree.OAK_IDS.map((id) => [id, 5]));
+
+await test('shards: thắp đúng theo Ch.1, 2, 4, 5, 6; Ch.3 không có mảnh mới', () => {
+  assert.deepEqual(catalog.SHARDS.map((s) => s.chapter), [1, 2, 4, 5, 6]);
+  const lit = (chapter) => storage.migrate({ unlockedLevel: Math.min(30, chapter * 5 + 1), ...(chapter === 6 ? { levelStars: { 30: 1 } } : {}) }).discoveredShards.length;
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(lit), [0, 1, 2, 2, 3, 4, 5]);
+  const at = (no) => storage.applyVictory(storage.migrate({ unlockedLevel: no }), no, 2).save.discoveredShards;
+  assert.equal(at(15).length, 2, 'qua Màn 15 vẫn 2/5');
+  assert.equal(at(20).length, 3);
+  // save cũ (mảnh gắn với Ch.3) được sửa lại
+  assert.deepEqual(storage.migrate({ version: 2, unlockedLevel: 16, discoveredShards: ['dawn', 'noon', 'dusk'] }).discoveredShards, ['dawn', 'noon']);
+});
+
+await test('oakTree: nâng Lv.0→5, trừ đúng tiền, đặt lại hoàn 100%', () => {
+  let w = { crowns: 5000, seeds: 200, oakUpgrades: oakTree.noOak() };
+  for (const node of oakTree.OAK_NODES) {
+    for (let level = 0; level < 5; level++) {
+      const before = w[node.currency];
+      const cost = oakTree.oakCost(w.oakUpgrades, node.id);
+      w = oakTree.buyOak(w, node.id);
+      assert.equal(w.oakUpgrades[node.id], level + 1);
+      assert.equal(w[node.currency], before - cost);
+    }
+    assert.equal(oakTree.oakCost(w.oakUpgrades, node.id), null);
+    assert.equal(oakTree.buyOak(w, node.id), w, 'quá Lv.5 không trừ tiền');
+  }
+  assert.deepEqual([w.crowns, w.seeds], [5000 - 3 * 830, 200 - 3 * 26]);
+  const back = oakTree.resetOak(w);
+  assert.deepEqual([back.crowns, back.seeds, back.oakUpgrades], [5000, 200, oakTree.noOak()]);
+  const poor = { crowns: 59, seeds: 1, oakUpgrades: oakTree.noOak() };
+  assert.ok(!oakTree.anyOakAffordable(poor) && oakTree.buyOak(poor, 'roots') === poor);
+});
+
+await test('oakTree: chỉ số áp thật vào daySim và nightSim', () => {
+  const oak = oakTree.oakMods(maxed());
+  const build = (o) => {
+    let s = { ...sim.createBattle(1, 1, o), gold: 999, wood: 999 };
+    for (const [plot, id] of [[0, 'berry_garden'], [1, 'lumber_mill'], [6, 'thorn_fence'], [7, 'owl_tower']]) s = ok(sim.buildOnPlot(s, plot, id));
+    return s;
+  };
+  const base = build();
+  const up = build(oak);
+  const yieldOf = (s, plot) => sim.harvestPreview(s).find((e) => e.plot === plot).amount;
+  for (const plot of [0, 1]) assert.ok(Math.abs(yieldOf(up, plot) - yieldOf(base, plot) * 1.25) <= 1, `sản lượng bãi ${plot}`);
+  assert.equal(up.plots[6].maxHp, Math.round(base.plots[6].maxHp * 1.4));
+  assert.equal(up.plots[7].maxHp, base.plots[7].maxHp);
+  const fightOf = (s) => night.createNight(sim.startNightCombat(sim.finishDusk(sim.callNightEarly(s)), 'xich_vi'), 100, 1);
+  const a = fightOf(base);
+  const b = fightOf(up);
+  assert.equal(b.castleMax, Math.round(a.castleMax * 1.4));
+  assert.equal(b.hero.maxHp, Math.round(a.hero.maxHp * 1.3));
+  assert.ok(Math.abs(b.hero.def.attack - a.hero.def.attack * 1.3) < 1e-9);
+  assert.equal(b.mods.towerDamage, a.mods.towerDamage * 1.25);
+  assert.equal(b.towerRate, 1.25);
+  assert.equal(b.mods.rage, a.mods.rage * 1.3);
+  assert.equal(b.mods.light, a.mods.light * 1.3);
+  for (const hero of ['tram_son', 'mien_lac', 'ngan_da']) assert.ok(night.createNight(sim.startNightCombat(sim.finishDusk(sim.callNightEarly(up)), hero), 0, 1).hero.maxHp > heroes.heroDef(hero).hp);
+});
+
+await test('oakTree: Cổ Ngữ Hiếm — thẻ hiếm ra nhiều hơn, đổi lại 3 thẻ một lần từ Lv.3', () => {
+  const count = (rare) => {
+    let n = 0;
+    for (let seed = 1; seed <= 600; seed++) n += runes.offerRunes(seed, [], rare).filter((id) => runes.runeDef(id).rare).length;
+    return n;
+  };
+  assert.ok(count(5) > count(0) * 1.3, `${count(0)} → ${count(5)}`);
+  assert.equal(sim.createBattle(1, 1, oakTree.oakMods({ ...oakTree.noOak(), lore: 2 })).rerolls, 0);
+  const s = { ...sim.createBattle(1, 2, oakTree.oakMods({ ...oakTree.noOak(), lore: 3 })), phase: 'dawn', runeOffer: runes.offerRunes(98, []) };
+  const r = sim.rerollRunes(s);
+  assert.equal(r.rerolls, 0);
+  assert.equal(r.runeOffer.length, 3);
+  assert.notDeepEqual(r.runeOffer, s.runeOffer);
+  assert.equal(sim.rerollRunes(r), r, 'hết lượt');
+});
+
+await test('balance: Màn 25 và 30 — Xích Vĩ với Đại Thụ nâng nhẹ thắng được, không khóa vào một tướng', () => {
+  const light = oakTree.oakMods(Object.fromEntries(oakTree.OAK_IDS.map((id) => [id, 1])));
+  for (const no of [25, 30]) {
+    const wins = [1, 2, 3, 4, 5].filter((seed) => playLevel(sim, night, no, 'xich_vi', seed, light).won).length;
+    assert.ok(wins >= 3, `Xích Vĩ màn ${no}: ${wins}/5`);
+    for (const hero of ['tram_son', 'mien_lac']) assert.ok(playLevel(sim, night, no, hero).won, `${hero} màn ${no}`);
+  }
+});
+
+await test('quality: Auto hạ mức khi chậm, trả lại khi mượt; khóa tay thì giữ', () => {
+  const g = quality.createGovernor('auto');
+  const feed = (fps, seconds, playing = true) => {
+    for (let t = 0; t < seconds; t += 1 / fps) g.sample(1 / fps, playing);
+  };
+  assert.equal(g.tier, 'high');
+  feed(30, 20, false);
+  assert.equal(g.tier, 'high', 'ngoài trận không đo');
+  feed(30, 2.5);
+  assert.equal(g.tier, 'high', 'chưa đủ lâu');
+  feed(30, 6);
+  assert.equal(g.tier, 'medium');
+  feed(30, 8);
+  assert.equal(g.tier, 'low');
+  feed(60, 30);
+  assert.equal(g.tier, 'medium', 'chỉ hồi một mức');
+  feed(60, 60);
+  assert.equal(g.tier, 'medium');
+  g.setMode('high');
+  feed(20, 30);
+  assert.equal(g.tier, 'high');
+  const p = quality.PROFILES;
+  assert.deepEqual([p.high.dpr, p.medium.dpr, p.low.dpr, p.high.shadow, p.medium.shadow, p.low.shadow], [2, 1.5, 1.25, 2048, 1024, 512]);
+  assert.ok(p.low.particles > 0);
+});
+
+await test('storage v3: save Prompt 1–4.5 được nâng cấp an toàn', () => {
+  const old = storage.migrate({ version: 2, crowns: 900, seeds: 30, unlockedLevel: 12, settings: { sound: false, haptics: true, reducedMotion: true } });
+  assert.equal(old.version, 3);
+  assert.deepEqual(old.oakUpgrades, oakTree.noOak());
+  assert.deepEqual(old.settings, { sound: false, haptics: true, reducedMotion: true, musicVolume: 0.7, sfxVolume: 1, quality: 'auto', showFps: false });
+  assert.deepEqual([old.crowns, old.seeds], [900, 30]);
+  const bad = storage.migrate({ oakUpgrades: { roots: 99, bark: -2, bow: '3', zzz: 4 }, settings: { musicVolume: 7, sfxVolume: 'x', quality: 'ultra' } });
+  assert.deepEqual(bad.oakUpgrades, { ...oakTree.noOak(), roots: 5 });
+  assert.deepEqual([bad.settings.musicVolume, bad.settings.sfxVolume, bad.settings.quality], [1, 1, 'auto']);
+  const kept = storage.migrate(JSON.parse(JSON.stringify({ ...old, oakUpgrades: { ...oakTree.noOak(), flame: 2 } })));
+  assert.equal(kept.oakUpgrades.flame, 2);
+});
+
+await test('i18n: chỉ en + vi vào bundle đầu, 10 ngôn ngữ còn lại import() động', () => {
+  const src = readFileSync(`${root}src/i18n/loader.ts`, 'utf8');
+  assert.deepEqual([...src.matchAll(/^import \w+ from '\.\/locales\/([\w-]+)'/gm)].map((m) => m[1]).sort(), ['en', 'vi']);
+  assert.deepEqual([...src.matchAll(/import\('\.\/locales\/([\w-]+)'\)/g)].map((m) => m[1]).sort(), WANT.filter((l) => l !== 'en' && l !== 'vi').sort());
+  for (const l of WANT) for (const id of oakTree.OAK_IDS) assert.ok(messages[l][`oak.${id}.0`] && messages[l][`oak.${id}.1`], `${l} ${id}`);
 });
 
 await server.close();

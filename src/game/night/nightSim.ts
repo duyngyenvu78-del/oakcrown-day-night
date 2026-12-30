@@ -116,12 +116,18 @@ function spawnQueue(s: NightState, wave: Wave): void {
 
 export function createNight(setup: NightSetup, gold: number, seed = 1): NightState {
   const dirs = setup.wave.dirs;
-  const def = heroDef(setup.heroId);
+  const base = heroDef(setup.heroId);
+  const def = { ...base, hp: Math.round(base.hp * setup.oak.hero), attack: base.attack * setup.oak.hero };
   const run = setup.run;
   const mode = run?.mode ?? 'campaign';
   const has = (m: string) => !!run?.mods?.includes(m as never);
   const scale = waveScale(setup.levelNumber, mode === 'daily' ? 1 : setup.night);
   const mods = runeMods(setup.runes);
+  const oak = setup.oak;
+  mods.towerDamage *= oak.tower;
+  mods.rage *= oak.flame;
+  mods.light *= oak.flame;
+  mods.rainPower *= oak.hero;
   if (has('brittle_walls')) mods.structureDamage *= 1.35;
   const rule = WEATHER_RULES[setup.weather];
   const stats = { ...ENEMY_STATS };
@@ -132,14 +138,14 @@ export function createNight(setup: NightSetup, gold: number, seed = 1): NightSta
     x: 0, z: 5.6, yaw: Math.PI, hp: def.hp, maxHp: def.hp, down: 0, dashTime: 0, dashCooldown: 0, dashX: 0, dashZ: -1,
     attackCooldown: 0, combo: 0, comboTimer: 0, swing: 0, rage: has('full_rage') ? 100 : 20, roarCooldown: 0, rainCooldown: 0, moving: false, flash: 0, dashSerial: 0,
   };
-  const castle = Math.round(castleMaxHp(setup.levelNumber) * (has('iron_oak') ? 1.3 : 1));
+  const castle = Math.round(castleMaxHp(setup.levelNumber) * oak.fortify * (has('iron_oak') ? 1.3 : 1));
   const state: NightState = {
     levelNumber: setup.levelNumber, night: setup.night, time: 0, seed: (seed * 2654435761 + setup.levelNumber * 97 + setup.night) >>> 0,
     enemies: [], structures,
     guards: [...structures.filter((t) => t.id === 'bear_barracks' && t.hp > 0).flatMap((t) => guardsOf(t, dirs)), ...allyWolves(rule.allies, setup.levelNumber)],
     shots: [], rains: [], hero, castleHp: castle, castleMax: castle, gold, loot: 0,
     repairCooldown: 0, hitStop: 0, synergies: setup.synergies, boss: null, events: [], result: 'running', grid: new SpatialGrid(3, 24),
-    mode, run, weather: setup.weather, rule, mods, stats, hpScale: scale.hp, dmgScale: scale.dmg, dirs, timeLimit: mode === 'daily' ? DAILY_SECONDS : 0,
+    mode, run, weather: setup.weather, rule, mods, stats, hpScale: scale.hp, towerRate: oak.tower, heroPower: oak.hero, dmgScale: scale.dmg, dirs, timeLimit: mode === 'daily' ? DAILY_SECONDS : 0,
     mist: 0, gust: 0, bastion: 0, wings: 0, reveal: 0, gustClock: 0, frostTargets: [], lock: null, bossPhase: 1,
   };
   spawnQueue(state, setup.wave);
@@ -466,7 +472,7 @@ export function castRoar(s: NightState): boolean {
         e.revealed = true;
         knock(e, h.x, h.z, 2.4);
         interrupt(s, e, isBoss(e.kind) ? QUAKE.bossStun : QUAKE.stun);
-        damageEnemy(s, e, QUAKE.dmg, true, true);
+        damageEnemy(s, e, QUAKE.dmg * s.heroPower, true, true);
       });
       h.armor = QUAKE.armorTime;
       for (const g of s.guards) if (g.hp > 0) g.hp = Math.min(g.maxHp, g.hp + g.maxHp * QUAKE.guardHeal);
@@ -602,7 +608,7 @@ function updateHero(s: NightState, input: NightInput, dt: number): void {
         e.dashHit = h.dashSerial;
         // lao tới ngắt chiêu đóng băng của Lộc Băng
         if (e.state === 'freeze') interrupt(s, e, 1);
-        damageEnemy(s, e, 14 * s.mods.dashDamage, false, true);
+        damageEnemy(s, e, 14 * s.mods.dashDamage * s.heroPower, false, true);
       }
     });
   } else if (h.moving) {
@@ -681,7 +687,7 @@ function updateStructures(s: NightState, dt: number): void {
       if (scout && best.kind !== 'bat') best.exposed = Math.max(best.exposed, 0.01);
       // bão tuyết: ngoài vùng sáng đuốc thì bắn chậm
       const dark = s.rule.towerSlow > 1 && Math.hypot(t.x, t.z) > TORCH_RADIUS * s.mods.light && !s.structures.some((b) => isBeacon(b) && dist(b.x, b.z, t.x, t.z) < 8);
-      t.cooldown = (rapid ? 0.45 : 0.85) * (dark ? s.rule.towerSlow : 1) * (s.wings > 0 ? WINGS.cooldown : 1);
+      t.cooldown = (rapid ? 0.45 : 0.85) * (dark ? s.rule.towerSlow : 1) * (s.wings > 0 ? WINGS.cooldown : 1) / s.towerRate;
     } else if (t.id === 'rabbit_trap') {
       if (t.branch === 'b' && t.level === 3) {
         s.grid.query(t.zoneX, t.zoneZ, 4, (id) => {

@@ -35,6 +35,16 @@ export function CodexModal({ save, onStory, onClose }: { save: SaveData; onStory
           </li>
         ))}
       </ul>
+      {/* Chương 3 không thắp mảnh: chỉ có tấm bia đá bị xé với ký hiệu sói */}
+      {cleared.includes(3) && (
+        <div className="card card--row torn" data-qa="torn">
+          <span className="torn__sigil" aria-hidden="true"><i>🍂</i><b>🐺</b><i>🍂</i></span>
+          <div>
+            <h4>{m.meta.torn}</h4>
+            <p>{m.meta.tornText}</p>
+          </div>
+        </div>
+      )}
       <h3>💎 {t('codexShards')} {save.discoveredShards.length}/{SHARDS.length}</h3>
       <ul className="cards">
         {SHARDS.map((s) => {

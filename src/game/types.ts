@@ -11,6 +11,8 @@ export type BossId = 'iron_fang' | 'night_dancer' | 'smoke_monkey' | 'frost_stag
 export type ShardId = 'dawn' | 'noon' | 'dusk' | 'daybreak' | 'wolf_moon';
 export type CaveDir = 'north' | 'east' | 'south' | 'west';
 export type { RuneId } from './runes';
+import type { OakUpgrades } from './oakTree';
+import type { QualityMode } from './quality';
 export type WeatherId = 'fireflies' | 'petals' | 'leaves' | 'mist' | 'snow' | 'eclipse';
 export type StatKey = 'income' | 'damage' | 'block' | 'aura' | 'hold';
 
@@ -103,6 +105,18 @@ export interface ShardDef {
 
 export type LanguageMode = 'auto' | 'manual';
 
+export interface Settings {
+  /** công tắc tổng (tắt = im lặng hoàn toàn) */
+  sound: boolean;
+  haptics: boolean;
+  reducedMotion: boolean;
+  /** 0..1 */
+  musicVolume: number;
+  sfxVolume: number;
+  quality: QualityMode;
+  showFps: boolean;
+}
+
 export interface SaveData {
   version: number;
   crowns: number;
@@ -111,7 +125,9 @@ export interface SaveData {
   selectedHero: HeroId;
   languageMode: LanguageMode;
   manualLocale?: string;
-  settings: { sound: boolean; haptics: boolean; reducedMotion: boolean };
+  settings: Settings;
+  /** cấp 6 nhánh Đại Thụ Phục Hồi */
+  oakUpgrades: OakUpgrades;
   unlockedHeroes: HeroId[];
   seenStoryIds: string[];
   bestEndlessNight: number;

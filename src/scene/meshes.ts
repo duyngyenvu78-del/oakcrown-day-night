@@ -7,6 +7,7 @@ import {
 import { CAVE_DISTANCE, CAVE_VECTORS, COURT_RADIUS, COURT_TOP, PLOT_POSITIONS } from '../game/layout';
 import type { BuildingId, CaveDir } from '../game/types';
 import type { Biome } from './biomes';
+import type { OakUpgrades } from '../game/oakTree';
 import { createCastle, type Castle } from './castle';
 import { bake, basic, glowSprite, groundObjectAt, lambert, mesh, Tinter } from './kit';
 import { createBuildingModel } from './buildings';
@@ -46,6 +47,8 @@ export interface World {
   setHero(id: HeroId): void;
   /** Mảnh Nhật Thạch đã thu hồi, thắp sáng trên Cây Sồi */
   setShards(ids: readonly ShardId[]): void;
+  setOak(up: OakUpgrades): void;
+  setDensity(k: number): void;
   faceFox(target: readonly [number, number] | null): void;
   /** combat điều khiển Vua Cáo; releaseFox trả về trước cổng */
   driveFox(x: number, y: number, z: number, yaw: number, roll: number, pitch: number): void;
@@ -432,7 +435,7 @@ export function buildWorld(tex: Textures): World {
   root.add(castle.group);
   let heroId: HeroId = 'xich_vi';
   let fox = createHero(heroId, tex);
-  const home = () => fox.group.position.set(1.35, COURT_TOP + 0.03, 5.0);
+  const home = () => fox.group.position.set(2.6, COURT_TOP + 0.03, 4.6);
   home();
   fox.group.scale.setScalar(1.12);
   fox.group.rotation.y = -0.15;
@@ -484,6 +487,8 @@ export function buildWorld(tex: Textures): World {
     setShards(ids) {
       castle.setShards(ids);
     },
+    setOak: (up) => castle.setOak(up),
+    setDensity: (k) => castle.setDensity(k),
     driveFox(x, y, z, yaw, roll, pitch) {
       foxDriven = true;
       fox.group.position.set(x, y, z);
@@ -533,6 +538,7 @@ export function buildWorld(tex: Textures): World {
     update(time, dt, torch, eyes, motion) {
       tint.update(dt);
       const t = motion ? time : 0;
+      castle.update(t);
       fox.update(t);
       const turn = Math.atan2(Math.sin(foxYaw - fox.group.rotation.y), Math.cos(foxYaw - fox.group.rotation.y));
       if (!foxDriven) fox.group.rotation.y += turn * (motion ? Math.min(1, dt * 8) : 1);

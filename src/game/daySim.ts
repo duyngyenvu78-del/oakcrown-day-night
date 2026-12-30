@@ -3,6 +3,7 @@ import { BUILDINGS, CHAPTERS, ENEMIES, levelByOrdinal, SYNERGIES } from './catal
 import { waveFor, type Wave } from './levels';
 import { dailyChallenge, dailyWave, endlessWave, modeLevelNumber, weekRule, type RunSpec } from './modes';
 import { offerRunes, runeMods, type RuneId } from './runes';
+import { oakMods, type OakMods } from './oakTree';
 import { PLOT_ANGLES } from './layout';
 import type { BuildingDef, BuildingId, CaveDir, HeroId, ResourceId, SynergyId, WeatherId } from './types';
 
@@ -74,6 +75,11 @@ export interface BattleState {
   runeOffer: RuneId[] | null;
   /** chế độ dài; không có = chiến dịch */
   run?: RunSpec;
+  /** buff Đại Thụ Phục Hồi, chốt từ lúc vào màn */
+  oak: OakMods;
+  /** số lượt đổi lại 3 thẻ còn trong màn, và đã dùng */
+  rerolls: number;
+  rerolled: number;
 }
 
 export type BuildError = 'phase' | 'plot' | 'occupied' | 'empty' | 'locked' | 'gold' | 'wood' | 'max' | 'branch' | 'full_hp' | 'ruined';
@@ -82,7 +88,7 @@ export type Result = { ok: true; state: BattleState } | { ok: false; state: Batt
 export const buildingDef = (id: BuildingId): BuildingDef => BUILDINGS.find((b) => b.id === id)!;
 export const isUnlocked = (id: BuildingId, chapterIndex: number) => chapterIndex + 1 >= buildingDef(id).unlockChapter;
 
-export function createBattle(levelNumber: number, night = 1): BattleState {
+export function createBattle(levelNumber: number, night = 1, oak: OakMods = oakMods()): BattleState {
   const level = levelByOrdinal(levelNumber);
   const n = Math.min(level.nights, Math.max(1, Math.trunc(night) || 1));
   return {
@@ -101,19 +107,22 @@ export function createBattle(levelNumber: number, night = 1): BattleState {
     harvestEvents: [],
     runes: [],
     runeOffer: null,
+    oak,
+    rerolls: oak.rerolls,
+    rerolled: 0,
   };
 }
 
 /** Đêm Vĩnh Hằng: số đêm không giới hạn. */
-export function createEndless(chapter: number, now: Date): BattleState {
+export function createEndless(chapter: number, now: Date, oak?: OakMods): BattleState {
   const rule = weekRule(now);
-  return { ...createBattle(modeLevelNumber(chapter)), totalNights: Infinity, run: { mode: 'endless', chapter, rule } };
+  return { ...createBattle(modeLevelNumber(chapter), 1, oak), totalNights: Infinity, run: { mode: 'endless', chapter, rule } };
 }
 
 /** Săn Boss Trăng Máu: đội hình dựng sẵn, một trận 90 giây. */
-export function createDaily(key: string): BattleState {
+export function createDaily(key: string, oak?: OakMods): BattleState {
   const c = dailyChallenge(key);
-  const base = createBattle(modeLevelNumber(c.chapter));
+  const base = createBattle(modeLevelNumber(c.chapter), 1, oak);
   let s: BattleState = { ...base, totalNights: 1, gold: 9999, wood: 9999, run: { mode: 'daily', chapter: c.chapter, date: key, boss: c.boss, mods: c.mods } };
   const plan: [number, BuildingId, ('a' | 'b')?][] = [
     [7, 'thorn_fence', 'a'], [4, 'bear_barracks', 'a'], [3, 'owl_tower', 'a'], [0, 'owl_tower', 'b'], [2, 'owl_tower', 'b'], [1, 'berry_garden', 'b'],
@@ -173,6 +182,10 @@ function pay(s: BattleState, cost: number, wood: number): BuildError | null {
   return s.gold < cost ? 'gold' : s.wood < wood ? 'wood' : null;
 }
 
+/** Máu khi đặt xuống bãi: Hàng Rào Gai được Vỏ Sồi Thiết Giáp gia cố. */
+const placedHp = (s: BattleState, p: Pick<Placed, 'id' | 'level' | 'branch'>, plot: number) =>
+  Math.round(plotStats(p, plot).hp * (p.id === 'thorn_fence' ? s.oak.fortify : 1));
+
 export function buildOnPlot(s: BattleState, plot: number, id: BuildingId): Result {
   if (!canAct(s)) return fail(s, 'phase');
   if (plot < 0 || plot >= PLOT_COUNT || !Number.isInteger(plot)) return fail(s, 'plot');
@@ -181,7 +194,7 @@ export function buildOnPlot(s: BattleState, plot: number, id: BuildingId): Resul
   const def = buildingDef(id);
   const err = pay(s, def.cost[0], def.wood[0]);
   if (err) return fail(s, err);
-  const hp = plotStats({ id, level: 1 }, plot).hp;
+  const hp = placedHp(s, { id, level: 1 }, plot);
   const placed: Placed = { id, level: 1, hp, maxHp: hp, spentGold: def.cost[0], spentWood: def.wood[0] };
   return {
     ok: true,
@@ -206,7 +219,7 @@ export function upgradePlot(s: BattleState, plot: number, branch?: 'a' | 'b'): R
   const t = tierOf(next);
   const err = pay(s, t.cost, t.wood);
   if (err) return fail(s, err);
-  const hp = plotStats(next, plot).hp;
+  const hp = placedHp(s, next, plot);
   const placed: Placed = { ...next, hp, maxHp: hp, spentGold: old.spentGold + t.cost, spentWood: old.spentWood + t.wood };
   return {
     ok: true,
@@ -313,7 +326,7 @@ export function harvestPreview(s: BattleState): HarvestEvent[] {
   ];
   s.plots.forEach((p, i) => {
     const resource = isStanding(p) && buildingDef(p.id).yields;
-    if (p && resource) events.push({ plot: i, resource, amount: Math.round(plotStats(p, i).stat * (1 + syn.economy[i]!) * (resource === 'gold' ? mods.gardenYield * rich : mods.woodYield)) });
+    if (p && resource) events.push({ plot: i, resource, amount: Math.round(plotStats(p, i).stat * (1 + syn.economy[i]!) * (resource === 'gold' ? mods.gardenYield * rich : mods.woodYield) * s.oak.economy) });
   });
   return events;
 }
@@ -416,6 +429,7 @@ export interface NightSetup {
   wave: Wave;
   heroId: HeroId;
   runes: RuneId[];
+  oak: OakMods;
   weather: WeatherId;
   run?: RunSpec;
 }
@@ -431,6 +445,7 @@ export function startNightCombat(s: BattleState, heroId: HeroId = 'xich_vi'): Ni
     wave: waveOf(s),
     heroId,
     runes: s.runes,
+    oak: s.oak,
     weather: CHAPTERS[s.chapterIndex]!.weather,
     ...(s.run ? { run: s.run } : {}),
   };
@@ -474,8 +489,19 @@ export function resolveNight(s: BattleState, outcome: NightOutcome): BattleState
   if (s.phase !== 'night' || s.nightNumber >= s.totalNights) return s;
   const bonus = dawnBonus(s, outcome);
   const next = runDawnHarvest({ ...applyNight(s, outcome), phase: 'night_ready' });
-  const offer = offerRunes(s.levelNumber * 97 + s.nightNumber, s.runes);
+  const offer = offerRunes(runeSeed(s), s.runes, s.oak.rare);
   return { ...next, gold: next.gold + bonus, runeOffer: offer.length ? offer : null };
+}
+
+const runeSeed = (s: BattleState) => s.levelNumber * 97 + s.nightNumber;
+
+/** Cổ Ngữ Hiếm: bỏ 3 thẻ đang chờ, rút 3 thẻ mới. */
+export function rerollRunes(s: BattleState): BattleState {
+  if (!s.runeOffer || s.rerolls <= 0) return s;
+  const rerolled = s.rerolled + 1;
+  // đêm ở đây đã sang đêm kế: lùi 1 để cùng gốc seed với lượt đầu
+  const seed = runeSeed({ ...s, nightNumber: s.nightNumber - 1 }) + rerolled * 7919;
+  return { ...s, rerolls: s.rerolls - 1, rerolled, runeOffer: offerRunes(seed, s.runes, s.oak.rare) };
 }
 
 export function chooseRune(s: BattleState, id: RuneId): BattleState {

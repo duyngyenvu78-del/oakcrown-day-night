@@ -1,6 +1,8 @@
 // Cầu nối giữa daySim (thuần) với React, âm thanh và cảnh 3D.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { haptic, sfx } from '../audio/sound';
+import { sfx } from '../audio/sound';
+import { haptics } from '../haptics';
+import { oakMods } from '../game/oakTree';
 import { ENEMIES } from '../game/catalog';
 import * as sim from '../game/daySim';
 import type { BuildingId, CaveDir, RuneId, SaveData } from '../game/types';
@@ -32,7 +34,8 @@ export function useDayController({ active, paused, initial, save, update }: Opti
   const battleRef = useRef(battle);
   battleRef.current = battle;
 
-  const vibrate = (ms?: number) => haptic(save.settings.haptics, ms);
+  const oakRef = useRef(save.oakUpgrades);
+  oakRef.current = save.oakUpgrades;
   const clearUi = () => {
     setSelected(null);
     setPanel(null);
@@ -42,17 +45,17 @@ export function useDayController({ active, paused, initial, save, update }: Opti
     if (result.ok) {
       setBattle(result.state);
       sound();
-      vibrate(18);
+      haptics.light();
       return true;
     }
     if (result.error === 'gold' || result.error === 'wood') setShortage((s) => ({ what: result.error as 'gold' | 'wood', seq: (s?.seq ?? 0) + 1 }));
     sfx.error();
-    vibrate(60);
+    haptics.warning();
     return false;
   };
 
   const start = useCallback((levelNumber: number) => {
-    setBattle(sim.createBattle(levelNumber));
+    setBattle(sim.createBattle(levelNumber, 1, oakMods(oakRef.current)));
     setSelected(null);
     setPanel(null);
     setDusk(0);
@@ -174,6 +177,10 @@ export function useDayController({ active, paused, initial, save, update }: Opti
       sfx.upgrade();
       setBattle((b) => b && sim.chooseRune(b, id));
     },
+    rerollRunes() {
+      sfx.swoosh();
+      setBattle((b) => b && sim.rerollRunes(b));
+    },
     finishTutorial,
     replace(next: sim.BattleState) {
       setBattle(next);
@@ -230,7 +237,7 @@ export function useDayController({ active, paused, initial, save, update }: Opti
       clearUi();
       setDusk(0);
       sfx.horn();
-      vibrate(120);
+      haptics.heavy();
       setBattle(sim.callNightEarly(battle));
       if (step !== null) finishTutorial();
     },

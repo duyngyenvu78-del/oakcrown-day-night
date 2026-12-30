@@ -45,7 +45,7 @@ export function useNightController({ active, day, save, update, hero }: Options)
       const setup = startNightCombat(battle, latest.current.hero);
       if (!setup) return;
       snapshot.current = battle;
-      const next = new NightRunner(setup, battle.gold, () => latest.current.save.settings.haptics, ++attempt.current);
+      const next = new NightRunner(setup, battle.gold, ++attempt.current);
       next.onHud = () => setTick((n) => n + 1);
       next.onEnd = (result) => {
         const s = next.state;

@@ -378,7 +378,7 @@ export function createCombat(world: World, tex: Textures) {
   const tmpColor = new Color();
   const burst = (x: number, y: number, z: number, color: string, n: number, speed = 4) => {
     tmpColor.set(color);
-    for (let k = 0; k < n; k++) {
+    for (let k = 0, m = Math.ceil(n * density); k < m; k++) {
       const i = pNext++ % PARTS;
       const a = Math.random() * Math.PI * 2;
       const v = speed * (0.4 + Math.random() * 0.8);
@@ -388,6 +388,58 @@ export function createCombat(world: World, tex: Textures) {
       pLife[i] = 0.3 + Math.random() * 0.4;
     }
   };
+
+  /* ---------- va chạm nặng: chớp trắng + vòng bụi đất; pháo hoa lá sáng ---------- */
+  const impacts = Array.from({ length: 6 }, () => {
+    const spark = new Sprite(new SpriteMaterial({ map: tex.glow, color: '#ffffff', transparent: true, depthWrite: false, blending: AdditiveBlending }));
+    const dust = new Mesh(new RingGeometry(0.55, 1, 28).rotateX(-Math.PI / 2), flat('#d8b98c', 0));
+    spark.visible = dust.visible = false;
+    root.add(spark, dust);
+    return { spark, dust, age: 9, size: 1 };
+  });
+  let impactNext = 0;
+  const impact = (x: number, z: number, size: number) => {
+    const i = impacts[impactNext++ % impacts.length]!;
+    const y = groundHeight(x, z);
+    i.age = 0;
+    i.size = size;
+    i.spark.position.set(x, y + 1, z);
+    i.dust.position.set(x, y + 0.12, z);
+  };
+  const stepImpacts = (dt: number) => {
+    for (const i of impacts) {
+      i.age += dt;
+      i.spark.visible = i.age < 0.14;
+      i.spark.scale.setScalar(2.6 * i.size);
+      i.spark.material.opacity = 1 - i.age / 0.14;
+      i.dust.visible = i.age < 0.5;
+      i.dust.scale.setScalar(i.size * (0.6 + i.age * 4));
+      (i.dust.material as MeshBasicMaterial).opacity = 0.6 * Math.max(0, 1 - i.age / 0.5);
+    }
+  };
+  /** vệt lá / tàn lửa tỏa theo vòng quanh chiêu */
+  const trailRing = (x: number, z: number, radius: number, colors: readonly string[]) => {
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const px = x + Math.cos(a) * radius * 0.6;
+      const pz = z + Math.sin(a) * radius * 0.6;
+      burst(px, groundHeight(px, pz) + 0.6, pz, colors[k % colors.length]!, 4, 3);
+    }
+  };
+  let fireworks: { wait: number; x: number; y: number; z: number; color: string }[] = [];
+  const celebrate = () => {
+    fireworks = Array.from({ length: 9 }, (_, i) => ({
+      wait: i * 0.07, x: (Math.random() - 0.5) * 14, y: 6 + Math.random() * 6, z: (Math.random() - 0.3) * 8, color: ['#ffe27a', '#9dff8a', '#ffb0c4', '#a9d4ff'][i % 4]!,
+    }));
+  };
+  const stepFireworks = (dt: number) => {
+    for (const f of fireworks) {
+      f.wait -= dt;
+      if (f.wait <= 0) burst(f.x, f.y, f.z, f.color, 26, 5);
+    }
+    fireworks = fireworks.filter((f) => f.wait > 0);
+  };
+  let density = 1;
 
   /* ---------- ghi instance ---------- */
   const dummy = new Object3D();
@@ -485,6 +537,7 @@ export function createCombat(world: World, tex: Textures) {
           floatText(`+${e.n}`, '#ff8d7a', e.x, y + 2.6, e.z, 0.9);
           break;
         case 'roar':
+          trailRing(e.x, e.z, ROAR.radius, ['#ffb02a', '#9dd65a', '#ff7a2a']);
           roarAge = 0;
           roar.position.set(e.x, COURT_TOP + 0.1, e.z);
           roarWall.position.copy(roar.position);
@@ -494,6 +547,7 @@ export function createCombat(world: World, tex: Textures) {
           burst(e.x, y + 0.2, e.z, '#ffe08a', 10, 3);
           break;
         case 'thud':
+          impact(e.x, e.z, 1.4);
           burst(e.x, y + 0.4, e.z, '#d9b98a', 16);
           shake = Math.max(shake, 0.2);
           break;
@@ -528,6 +582,8 @@ export function createCombat(world: World, tex: Textures) {
           shake = Math.max(shake, 0.3);
           break;
         case 'quake':
+          impact(e.x, e.z, 1.8);
+          trailRing(e.x, e.z, QUAKE.radius, ['#d9b98a', '#ffb45a']);
           ripple(e.x, e.z, '#ffb45a', QUAKE.radius);
           burst(e.x, y + 0.3, e.z, '#d9b98a', 60, 9);
           shake = Math.max(shake, 0.45);
@@ -537,6 +593,7 @@ export function createCombat(world: World, tex: Textures) {
           burst(0, 2.5, 3, '#ffe27a', 30, 5);
           break;
         case 'moon':
+          trailRing(e.x, e.z, MOON.radius, ['#dff0ff', '#a9d4ff']);
           ripple(e.x, e.z, '#a9d4ff', MOON.radius);
           burst(e.x, y + 2, e.z, '#dff0ff', 50, 8);
           break;
@@ -577,6 +634,16 @@ export function createCombat(world: World, tex: Textures) {
           beamAge = 0;
           beamTarget.set(e.x, 2.7, e.z);
           shake = Math.max(shake, 0.6);
+          break;
+        case 'shield':
+          // Heo Rừng húc vào Gấu Khiên
+          if (state.enemies.some((o) => o.alive && o.kind === 'boar' && Math.hypot(o.x - e.x, o.z - e.z) < 2.2)) impact(e.x, e.z, 0.8);
+          break;
+        case 'rain':
+          trailRing(e.x, e.z, RAIN.radius, ['#ff8a2a', '#ffd54a']);
+          break;
+        case 'won':
+          celebrate();
           break;
         case 'heroUp':
           burst(e.x, y + 1, e.z, '#ffe08a', 30);
@@ -750,6 +817,8 @@ export function createCombat(world: World, tex: Textures) {
         roarMat.opacity = 0.95 * (1 - roarAge / 0.55);
       }
 
+      stepImpacts(dt);
+      stepFireworks(dt);
       wave.age += dt;
       waveRing.visible = wave.age < 0.7;
       if (waveRing.visible) {
@@ -828,6 +897,11 @@ export function createCombat(world: World, tex: Textures) {
       beamAge = 9;
       snare.age = 99;
       wave.age = 9;
+      fireworks = [];
+      for (const i of impacts) i.age = 9;
+    },
+    setDensity(k: number) {
+      density = k;
     },
     dispose() {
       numberMaps.forEach((m) => m.dispose());

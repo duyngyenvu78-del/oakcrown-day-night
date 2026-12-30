@@ -105,7 +105,7 @@ const qa = async (body) => {
   await sleep(700);
 };
 const openNight = async (query, lang = 'vi') => {
-  await open(`?${query}&capture=1&lang=${lang}`);
+  await open(`?${query}&qa=1&lang=${lang}`);
   await waitFor(`window.oakcrownQA?.runner()`, 30000);
   await qa(`r.paused=true`);
 };
@@ -131,7 +131,7 @@ const until = async (cond, { hero, keep, chase } = {}) => {
   await sleep(1500);
 };
 /** save đã phá trọn Mùa 1 (chỉ trong hồ sơ Chrome tạm của QA) */
-const fullSave = { version: 2, unlockedLevel: 30, levelStars: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 3])), seenStoryIds: [], bestEndlessNight: 12, settings: { sound: false, haptics: false, reducedMotion: false } };
+const fullSave = { version: 3, unlockedLevel: 30, levelStars: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, 3])), seenStoryIds: [], bestEndlessNight: 12, settings: { sound: false, haptics: false, reducedMotion: false } };
 const seed = async (save) => {
   await open('?lang=vi');
   await chrome.evaluate(save ? `localStorage.setItem('oakcrown.save', ${JSON.stringify(JSON.stringify(save))})` : `localStorage.removeItem('oakcrown.save')`);
@@ -167,7 +167,7 @@ const tour = async (w, h, lang = 'vi') => {
   await shot(n('codex'));
   await click('close');
   await seed(null);
-  await open(`?day=1&capture=1&lang=${lang}`);
+  await open(`?day=1&qa=1&lang=${lang}`);
   await shot(n('story'));
   await click('story-skip');
   await shot(n('day'));
@@ -192,6 +192,16 @@ const tour = async (w, h, lang = 'vi') => {
   }
 };
 
+
+/** ghi save thử (phải ở cùng origin) */
+const key = async (code, text) => {
+  for (const type of ['keyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, code, key: text });
+};
+/** hộp thoại phải vừa chiều cao, không cần cuộn */
+const fits = async (name) => {
+  const over = await chrome.evaluate(`(()=>{const b=document.querySelector('.modal__body');return b.scrollHeight-b.clientHeight})()`);
+  if (over > 2) problems.push(`${name}: hộp thoại phải cuộn ${over}px`);
+};
 const scenarios = {
   async 'land-667'() {
     await tour(667, 375);
@@ -495,7 +505,7 @@ const scenarios = {
   async 'flow'() {
     await resize(844, 390);
     await seed(null);
-    await open('?day=1&capture=1&lang=vi');
+    await open('?day=1&qa=1&lang=vi');
     await click('story-skip');
     for (const [plot, id] of [[7, 'thorn_fence'], [3, 'owl_tower'], [0, 'berry_garden']]) {
       await tapPlot(plot);
@@ -591,7 +601,7 @@ const scenarios = {
     };
     await resize(1024, 768);
     for (const [name, list] of Object.entries(sets)) {
-      await open('?day=1&chapter=3&capture=1&lang=vi');
+      await open('?day=1&chapter=3&qa=1&lang=vi');
       await chrome.evaluate('window.oakcrownQA.give(3000, 3000)');
       for (const [plot, id, level, branch] of list) {
         await tapPlot(plot);
@@ -616,7 +626,7 @@ const scenarios = {
   },
   async 'loop'() {
     await resize(390, 844);
-    await open('?day=1&chapter=3&night=2&capture=1&lang=vi');
+    await open('?day=1&chapter=3&night=2&qa=1&lang=vi');
     await chrome.evaluate('window.oakcrownQA.give(400, 300)');
     for (const [plot, id] of [[0, 'berry_garden'], [1, 'lumber_mill'], [4, 'bear_barracks'], [7, 'owl_tower']]) {
       await tapPlot(plot);
@@ -672,6 +682,157 @@ const scenarios = {
       await click('close-sheet');
 
     }
+  },
+  /* ---------- Prompt 5 ---------- */
+  async 'p5-oak'() {
+    for (const [w, h] of SIZES) {
+      await resize(w, h);
+      await seed({ crowns: 2400, seeds: 60 });
+      await open('?oak=1&lang=vi');
+      await fits(`oak-${w}`);
+      await shot(`oak-${w}x${h}`);
+    }
+    await resize(1280, 720);
+    await seed({ crowns: 2400, seeds: 60 });
+    await open('?oak=1&lang=vi&tod=0.28');
+    await click('close');
+    await shot('tree-day-lv0');
+    await click('oak');
+    for (const id of ['roots', 'bark', 'bow', 'flame', 'blood', 'lore']) await click(`oak-buy-${id}`);
+    await click('close');
+    await shot('tree-day-lv1');
+    await click('oak');
+    for (let i = 0; i < 2; i++) for (const id of ['roots', 'bark', 'bow', 'flame', 'blood', 'lore']) await click(`oak-buy-${id}`);
+    await shot('oak-lv3');
+    await click('close');
+    await shot('tree-day-lv3');
+    await click('cycle').catch(() => {});
+    await resize(844, 390);
+    await settle();
+    await shot('tree-844-lv3');
+    await click('cycle');
+    await click('cycle');
+    await settle();
+    await shot('tree-844-lv3-night');
+    await click('oak');
+    await click('oak-reset');
+    const money = await chrome.evaluate(`document.querySelector('[data-qa="oak-crowns"]').textContent + document.querySelector('[data-qa="oak-seeds"]').textContent`);
+    if (!money.includes('2400') || !money.includes('60')) problems.push('đặt lại không hoàn đủ: ' + money);
+  },
+  async 'p5-settings'() {
+    for (const [w, h] of SIZES) {
+      await resize(w, h);
+      await seed({});
+      await open('?chapter=1&tod=0.28&lang=' + (w === 844 ? 'de' : 'vi'));
+      await click('settings');
+      await fits(`settings-${w}`);
+      await shot(`settings-${w}x${h}`);
+    }
+    await click('set-showFps');
+    await click('quality-low');
+    await click('close');
+    await sleep(1200);
+    await shot('fps-low');
+    const state = await chrome.evaluate(`document.querySelector('[data-qa="fps"]')?.textContent + ' tier=' + document.querySelector('canvas').dataset.tier`);
+    console.log(state);
+    if (!/FPS tier=low/.test(state)) problems.push('FPS / chất lượng: ' + state);
+  },
+  async 'p5-lang'() {
+    for (const [query, lang] of [['country=JP', 'ja'], ['lang=de', 'de'], ['country=TH', 'th']]) {
+      for (const [w, h] of [[667, 375], [844, 390]]) {
+        await resize(w, h);
+        await seed({ unlockedLevel: 16 });
+        await open(`?${query}`);
+        await waitFor(`document.documentElement.lang === '${lang}'`, 20000);
+        const chunks = await chrome.evaluate(`performance.getEntriesByType('resource').map(e=>e.name.split('/').pop()).filter(n=>/^(ja|ko|zh-CN|zh-TW|th|id|fr|de|es|pt)-/.test(n)).join()`);
+        if (!chunks.startsWith(lang + '-') || chunks.includes(',')) problems.push(`${query}: tải chunk ${chunks}`);
+        else console.log(query, chunks);
+        await shot(`lang-${lang}-${w}-entry`);
+        await click('enter');
+        await shot(`lang-${lang}-${w}-lobby`);
+        await click('oak');
+        await fits(`oak-${lang}-${w}`);
+        await shot(`lang-${lang}-${w}-oak`);
+        await click('close');
+        await click('settings');
+        await fits(`settings-${lang}-${w}`);
+        await shot(`lang-${lang}-${w}-settings`);
+        await click('close');
+      }
+    }
+  },
+  async 'p5-rotate'() {
+    await resize(390, 844);
+    await open('?lang=vi', { rotate: true });
+    if (!(await chrome.evaluate(`!!document.querySelector('[data-qa="rotate"]')`))) problems.push('mất RotateOverlay');
+    await shot('rotate-390');
+  },
+  async 'p5-capture'() {
+    await resize(390, 844);
+    await seed({ unlockedLevel: 26 });
+    const go = async (query) => {
+      await chrome.send('Page.navigate', { url: base + query });
+      await sleep(600);
+      await waitFor(`document.querySelector('[data-qa="capture"]')`);
+    };
+    const at = async (phase, clock, name) => {
+      await waitFor(`(()=>{const c=document.querySelector('[data-qa="capture"]');return c.dataset.phase==='${phase}'&&+c.dataset.clock>=${clock}})()`);
+      // Space: đóng băng khung để chụp
+      await key('Space', ' ');
+      await sleep(1500);
+      const bad = await chrome.evaluate(`(()=>{const b=document.querySelector('[data-qa="capture"]').getBoundingClientRect();
+        const extra=document.querySelectorAll('.topbar,.dock,.nighthud,.daybar,[data-qa="rotate"]').length;
+        return (Math.abs(b.width/b.height-9/16)>0.005?'tỉ lệ '+b.width+'x'+b.height:'')+(extra?' còn HUD '+extra:'')})()`);
+      if (bad) problems.push(`${name}: ${bad}`);
+      await shot(name);
+      await key('Space', ' ');
+    };
+    await go('?capture=1&scene=dusk&lang=vi');
+    await at('dusk', 1.4, 'cap-dusk');
+    await at('dusk', 3.8, 'cap-dusk-cave');
+    await at('night', 7.5, 'cap-dusk-night');
+    await at('sunrise', 12.5, 'cap-dusk-sunrise');
+    await go('?capture=1&scene=boss&chapter=5&lang=vi');
+    await at('night', 5, 'cap-boss');
+    await at('sunrise', 13, 'cap-boss-sunrise');
+    await go('?capture=1&scene=sunrise&clean=1&lang=vi');
+    await at('sunrise', 6, 'cap-sunrise-clean');
+    if (await chrome.evaluate(`!!document.querySelector('.capture__badge')`)) problems.push('clean=1 còn logo');
+  },
+  async 'p5-shards'() {
+    await resize(1024, 768);
+    for (const [name, progress] of [['ch3', { unlockedLevel: 16 }], ['ch4', { unlockedLevel: 21 }], ['ch6', { unlockedLevel: 30, levelStars: { 30: 3 } }]]) {
+      await seed(progress);
+      await open('?lang=vi&tod=0.28&chapter=1');
+      await shot(`shards-${name}`);
+    }
+    await seed({ unlockedLevel: 16 });
+    await resize(667, 375);
+    await open('?lang=vi&tod=0.28&chapter=3');
+    await click('codex');
+    await chrome.evaluate(`document.querySelector('[data-qa="torn"]').scrollIntoView({block:'center'})`);
+    await sleep(400);
+    await shot('codex-torn');
+  },
+  async 'p5-rune'() {
+    await resize(667, 375);
+    await seed({ oakUpgrades: { lore: 3 } });
+    await open('?runes=1&lang=vi');
+    await shot('rune-reroll');
+    await click('reroll');
+    await shot('rune-rerolled');
+  },
+  async 'p5-night'() {
+    await resize(844, 390);
+    await seed({});
+    await openNight('night=1&level=25');
+    await advance(9);
+    await qa(`const s=r.state; s.hero.rage=100; r.qaStep(0.05,'roar')`);
+    await sleep(900);
+    await shot('night-roar');
+    await open('?day=1&level=3&lang=vi');
+    await click('story-skip').catch(() => {});
+    await shot('day-fx');
   },
 };
 

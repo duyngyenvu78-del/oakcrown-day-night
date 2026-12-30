@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { installAudioUnlock, haptic, setSoundEnabled, sfx } from './audio/sound';
+import { ambience, type Mood } from './audio/ambience';
+import { installAudioUnlock, setSoundEnabled, setVolumes, sfx } from './audio/sound';
+import { haptics, setHapticsEnabled } from './haptics';
+import { buyOak, oakMods, resetOak } from './game/oakTree';
 import { chapterByNumber, CHAPTERS, HERO_IDS, levelByOrdinal, LEVELS, LEVELS_PER_CHAPTER, levelOrdinal } from './game/catalog';
 import { createDaily, createEndless } from './game/daySim';
 import { dateKey, modeLevelNumber } from './game/modes';
@@ -13,6 +16,7 @@ import { createBattle } from './game/daySim';
 import { demoBattle } from './game/night/demo';
 import { BIOMES } from './scene/biomes';
 import { OakcrownScene, type SceneView } from './scene/OakcrownScene';
+import { CaptureOverlay } from './screens/CaptureOverlay';
 import { DayPhaseScreen } from './screens/DayPhaseScreen';
 import { EntryGate } from './screens/EntryGate';
 import { LobbyScreen } from './screens/LobbyScreen';
@@ -26,6 +30,7 @@ import { GuideModal } from './ui/GuideModal';
 import { HeroModal } from './ui/HeroModal';
 import { LanguageModal } from './ui/LanguageModal';
 import { LocaleToast } from './ui/LocaleToast';
+import { OakTreeModal } from './ui/OakTreeModal';
 import { PrivacyModal } from './ui/PrivacyModal';
 import { SettingsModal } from './ui/SettingsModal';
 import { ModeModal } from './ui/ModeModal';
@@ -33,7 +38,7 @@ import { RotateOverlay, useRotateNeeded } from './ui/RotateOverlay';
 import { RuneChoiceModal } from './ui/RuneChoiceModal';
 import { StorySlideModal } from './ui/StorySlideModal';
 
-export type ModalId = 'codex' | 'hero' | 'settings' | 'language' | 'guide' | 'privacy' | 'endless' | 'daily';
+export type ModalId = 'codex' | 'hero' | 'settings' | 'language' | 'guide' | 'privacy' | 'endless' | 'daily' | 'oak';
 
 function readParams() {
   const q = new URLSearchParams(location.search);
@@ -59,15 +64,22 @@ function readParams() {
     combat: q.has('night') && q.get('day') !== '1',
     level: Number(q.get('level')) || null,
     capture: q.get('capture') === '1',
+    /** phiên QA chỉ-đọc: mở window.oakcrownQA */
+    qa: q.get('qa') === '1',
+    oak: q.get('oak') === '1',
   };
 }
 
 export function App() {
   const [params] = useState(readParams);
+  return params.capture ? <CaptureOverlay /> : <Game params={params} />;
+}
+
+function Game({ params }: { params: ReturnType<typeof readParams> }) {
   const [save, setSave] = useState<SaveData>(() => loadSave());
   const current = levelByOrdinal(save.unlockedLevel);
   const [view, setView] = useState<SceneView>(
-    params.day || params.combat || params.boss || params.runes ? 'day' : params.preview ? 'stage' : params.chapter || params.mode || params.story ? 'lobby' : 'entry',
+    params.day || params.combat || params.boss || params.runes ? 'day' : params.preview ? 'stage' : params.chapter || params.mode || params.story || params.oak ? 'lobby' : 'entry',
   );
   const [levelNo, setLevelNo] = useState(() => {
     if (params.boss) return params.boss * LEVELS_PER_CHAPTER;
@@ -80,7 +92,7 @@ export function App() {
     return (params.chapter - 1) * LEVELS_PER_CHAPTER + 1;
   });
   const [tod, setTod] = useState<number>(params.tod ?? (params.preview ? PHASE_T.day : PHASE_T.night));
-  const [modal, setModal] = useState<ModalId | null>(params.mode);
+  const [modal, setModal] = useState<ModalId | null>(params.oak ? 'oak' : params.mode);
   const [plot, setPlot] = useState<number | null>(null);
   const [building, setBuilding] = useState<BuildingId>('berry_garden');
   const [focusEl, setFocusEl] = useState<HTMLElement | null>(null);
@@ -109,8 +121,11 @@ export function App() {
     initial: () => {
       if (params.boss) return demoBattle(levelNo, levelByOrdinal(levelNo).nights);
       if (params.combat) return demoBattle(levelNo, params.night);
-      if (params.runes) return { ...createBattle(levelNo, 2), phase: 'dawn', runeOffer: offerRunes(levelNo * 97 + 1, []) };
-      return params.day ? createBattle(levelNo, params.night) : null;
+      if (params.runes) {
+        const b = createBattle(levelNo, 2, oakMods(save.oakUpgrades));
+        return { ...b, phase: 'dawn', runeOffer: offerRunes(levelNo * 97 + 1, [], b.oak.rare) };
+      }
+      return params.day ? createBattle(levelNo, params.night, oakMods(save.oakUpgrades)) : null;
     },
     save,
     update,
@@ -119,9 +134,9 @@ export function App() {
   const fighting = view === 'day' && !!night.runner && (day.battle?.phase === 'night' || day.battle?.phase === 'night_ready');
   const nightRef = useRef(night);
   nightRef.current = night;
-  // chỉ cho phiên QA chỉ-đọc (?capture=1): nạp thêm tài nguyên để chụp đủ cấp
+  // chỉ cho phiên QA chỉ-đọc (?qa=1): nạp thêm tài nguyên để chụp đủ cấp
   useEffect(() => {
-    if (params.capture) (window as unknown as { oakcrownQA?: unknown }).oakcrownQA = { give: day.grant, runner: () => nightRef.current.runner };
+    if (params.qa) (window as unknown as { oakcrownQA?: unknown }).oakcrownQA = { give: day.grant, runner: () => nightRef.current.runner };
   });
   const onPreference = useCallback(
     (languageMode: LanguageMode, manualLocale?: Locale) =>
@@ -134,7 +149,10 @@ export function App() {
     if (rotate && fighting && !night.popup) night.pause();
   }, [rotate, fighting, night.popup, night.pause]);
   useEffect(() => installAudioUnlock(), []);
+  useEffect(() => ambience.install(), []);
   useEffect(() => setSoundEnabled(save.settings.sound), [save.settings.sound]);
+  useEffect(() => setVolumes(save.settings.musicVolume, save.settings.sfxVolume), [save.settings.musicVolume, save.settings.sfxVolume]);
+  useEffect(() => setHapticsEnabled(save.settings.haptics), [save.settings.haptics]);
   // mở hộp thoại giữa trận thì tạm dừng
   useEffect(() => {
     if (modal && night.runner) night.runner.paused = true;
@@ -146,17 +164,25 @@ export function App() {
       // nút kỹ năng trong trận đã có âm riêng
       if (!el.closest?.('button') || el.closest('.nighthud__pad')) return;
       sfx.woodClick();
-      haptic(save.settings.haptics);
+      haptics.light();
     };
     document.addEventListener('click', onClick);
     return () => document.removeEventListener('click', onClick);
-  }, [save.settings.haptics]);
+  }, []);
 
   const phase = phaseOf(view === 'day' ? day.tod : tod);
   useEffect(() => {
     const b = BIOMES[chapter.biome];
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', phase === 'night' ? b.themeNight : b.themeDay);
   }, [chapter.biome, phase]);
+
+  const fight = fighting ? night.runner!.state : null;
+  const mood: Mood = fight
+    ? fight.result === 'won' ? 'dawn' : fight.boss?.alive ? 'boss' : 'battle'
+    : phase === 'night' ? 'calm' : phase;
+  useEffect(() => ambience.set(mood), [mood]);
+  const halted = fighting && (night.popup?.kind === 'pause' || modal !== null || rotate);
+  useEffect(() => ambience.setPaused(halted), [halted]);
 
   const changeTod = useCallback((next: number) => {
     setTod((prev) => {
@@ -211,7 +237,8 @@ export function App() {
     setLevelNo(modeLevelNumber(chapterNo));
     const now = new Date();
     // Săn Boss không có pha ngày: đội hình dựng sẵn, vào trận luôn
-    day.load(mode === 'endless' ? createEndless(chapterNo, now) : { ...createDaily(dateKey(now)), phase: 'night_ready' });
+    const oak = oakMods(save.oakUpgrades);
+    day.load(mode === 'endless' ? createEndless(chapterNo, now, oak) : { ...createDaily(dateKey(now), oak), phase: 'night_ready' });
     sfx.openBell();
     go('day');
   };
@@ -234,6 +261,9 @@ export function App() {
         blueprint={building}
         hero={hero}
         shards={save.discoveredShards}
+        oak={save.oakUpgrades}
+        quality={save.settings.quality}
+        showFps={save.settings.showFps}
         focusEl={focusEl}
         onPlot={onPlot}
       />
@@ -313,13 +343,27 @@ export function App() {
           onClose={close}
         />
       )}
+      {modal === 'oak' && (
+        <OakTreeModal
+          wallet={save}
+          onBuy={(id) => {
+            sfx.upgrade();
+            update((s) => buyOak(s, id));
+          }}
+          onReset={() => {
+            sfx.undo();
+            update(resetOak);
+          }}
+          onClose={close}
+        />
+      )}
       {modal === 'language' && <LanguageModal onClose={close} />}
       {modal === 'guide' && <GuideModal onClose={close} />}
       {modal === 'privacy' && <PrivacyModal onClose={close} />}
       {(modal === 'endless' || modal === 'daily') && (
         <ModeModal mode={modal} save={save} chapter={chapter.number} onStart={(n) => startMode(modal, n)} onClose={close} />
       )}
-      {view === 'day' && !fighting && !story && day.battle?.runeOffer && <RuneChoiceModal offer={day.battle.runeOffer} onPick={day.chooseRune} />}
+      {view === 'day' && !fighting && !story && day.battle?.runeOffer && <RuneChoiceModal offer={day.battle.runeOffer} rerolls={day.battle.rerolls} onPick={day.chooseRune} onReroll={day.rerollRunes} />}
       {story && (
         <StorySlideModal
           key={story.join()}

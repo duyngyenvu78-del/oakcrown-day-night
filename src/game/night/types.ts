@@ -196,6 +196,9 @@ export interface NightState {
   /** bảng chỉ số quái của trận (đã áp điều chỉnh chế độ) */
   stats: Record<EnemyKind, BossStats>;
   hpScale: number;
+  /** Đại Thụ: tốc bắn tháp và sức tướng */
+  towerRate: number;
+  heroPower: number;
   dmgScale: number;
   dirs: CaveDir[];
   /** 0 = không giới hạn */

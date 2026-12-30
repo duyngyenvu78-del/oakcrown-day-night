@@ -41,8 +41,8 @@ export function thriftyDay(sim, s) {
 }
 
 /** Đánh trọn một màn (mọi đêm) với ngân sách thật. */
-export function playLevel(sim, night, levelNumber, hero = 'xich_vi', seed = 1) {
-  let b = sim.createBattle(levelNumber);
+export function playLevel(sim, night, levelNumber, hero = 'xich_vi', seed = 1, oak) {
+  let b = sim.createBattle(levelNumber, 1, oak);
   for (;;) {
     b = thriftyDay(sim, b);
     if (b.runeOffer) b = sim.chooseRune(b, b.runeOffer[0]);

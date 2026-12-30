@@ -19,7 +19,7 @@ export const BOSS_STATS: Record<BossId, BossStats> = {
   smoke_monkey: { hp: 2100, speed: 2.3, dmg: 18, rate: 1.3, radius: 1.1, armor: 0.15, loot: 60 },
   frost_stag: { hp: 2600, speed: 1.2, dmg: 24, rate: 2.4, radius: 1.5, armor: 0.2, loot: 70 },
   black_crow: { hp: 2200, speed: 2.1, dmg: 26, rate: 1.4, radius: 1.4, armor: 0.2, loot: 80 },
-  eclipse_beast: { hp: 3300, speed: 1, dmg: 28, rate: 2, radius: 2, armor: 0.2, loot: 150 },
+  eclipse_beast: { hp: 3000, speed: 1, dmg: 28, rate: 2, radius: 2, armor: 0.2, loot: 150 },
 };
 
 export const DANCER = { every: 9, veil: 5, bats: 3, range: 0.6, dip: 3 } as const;

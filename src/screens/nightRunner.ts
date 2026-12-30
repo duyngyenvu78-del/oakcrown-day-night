@@ -1,6 +1,7 @@
 // Chạy nightSim theo bước cố định trong vòng lặp của cảnh 3D; gom input, phát âm thanh, báo HUD.
-import { haptic, sfx } from '../audio/sound';
-import { createNight, idleInput, isBoss, STEP, stepNightCombat, type NightEvent, type NightState } from '../game/night/nightSim';
+import { sfx } from '../audio/sound';
+import { haptics } from '../haptics';
+import { createNight, idleInput, isBoss, STEP, stepNightCombat, type NightEvent, type NightInput, type NightState } from '../game/night/nightSim';
 import type { BossId } from '../game/types';
 import type { NightSetup } from '../game/daySim';
 import type { OffscreenMark } from '../scene/combat';
@@ -35,6 +36,8 @@ export class NightRunner {
   /** sự kiện chờ vẽ khi tua trận lúc đang đóng băng (chụp ảnh QA) */
   private backlog: { events: NightEvent[]; dt: number } | null = null;
   marks: OffscreenMark[] = [];
+  /** chế độ quay video: máy tự điều khiển tướng */
+  autopilot: ((state: NightState, input: NightInput) => void) | null = null;
   toast: NightToast = null;
   onHud: () => void = () => {};
   onEnd: (result: 'won' | 'lost') => void = () => {};
@@ -42,7 +45,6 @@ export class NightRunner {
   constructor(
     setup: NightSetup,
     gold: number,
-    private readonly haptics: () => boolean,
     seed: number,
   ) {
     this.state = createNight(setup, gold, seed);
@@ -72,7 +74,17 @@ export class NightRunner {
     return len > 1 ? [x / len, y / len] : [x, y];
   }
 
-  /** chỉ phiên ?capture=1: tua trận rồi đóng băng khung hình */
+  /** tua câm (không vẽ, không âm) để vào cảnh giữa trận */
+  warp(seconds: number): void {
+    const input = idleInput();
+    for (let t = 0; t < seconds && this.state.result === 'running'; t += STEP) {
+      this.autopilot?.(this.state, input);
+      stepNightCombat(this.state, STEP, input);
+    }
+    this.state.events.length = 0;
+  }
+
+  /** chỉ phiên ?qa=1: tua trận rồi đóng băng khung hình */
   qaStep(seconds: number, action?: NightAction): void {
     this.paused = true;
     const input = idleInput();
@@ -104,6 +116,7 @@ export class NightRunner {
       this.acc -= STEP;
       for (const a of ['attack', 'dash', 'roar', 'rain', 'repair', 'trap'] as const) this.input[a] = this.queued.has(a);
       this.queued.clear();
+      this.autopilot?.(s, this.input);
       stepNightCombat(s, STEP, this.input);
     }
     const events = s.events.splice(0);
@@ -136,7 +149,10 @@ export class NightRunner {
         this.heard.set(e.type, gap);
       }
       SOUND[e.type]?.();
-      if (e.type === 'heroDown' || e.type === 'stomp' || e.type === 'collapse') haptic(this.haptics(), 80);
+      if (e.type === 'heroDown' || e.type === 'collapse') haptics.warning();
+      else if (e.type === 'stomp' || e.type === 'quake') haptics.heavy();
+      else if (e.type === 'thud' || e.type === 'roar') haptics.medium();
+      else if (e.type === 'won') haptics.success();
     }
     // cảnh báo một lần cho mỗi loài nguy hiểm
     const warn = { bat: 'warnBat', boar: 'warnBoar', smoke_marten: 'warnMarten', ash_stag: 'warnStag' } as const;

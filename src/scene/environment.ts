@@ -13,6 +13,8 @@ const MAX_PARTICLES = 420;
 
 export interface Environment {
   setBiome(b: Biome, instant: boolean): void;
+  /** mức đồ họa: độ phân giải bóng và tỉ lệ hạt */
+  setQuality(shadowSize: number, particles: number): void;
   /** wind: gió tạt ngang (đợt gió thu); haze: sương đặc kéo gần camera (0..1) */
   update(a: Atmosphere, time: number, dt: number, cameraDistance: number, motion: boolean, wind?: number, haze?: number): number;
 }
@@ -88,6 +90,11 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
   let hazeNow = 0;
 
   let biome: Biome | null = null;
+  let density = 1;
+  const applyDensity = () => {
+    if (biome) partGeo.setDrawRange(0, Math.round(Math.min(MAX_PARTICLES, biome.particle.count) * density));
+    rainGeo.setDrawRange(0, Math.round(DROPS * density) * 2);
+  };
   const tint = new Color('#ffffff');
   const tintTarget = new Color('#ffffff');
   let tintAmount = 0;
@@ -100,6 +107,14 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
   };
 
   return {
+    setQuality(size, particleScale) {
+      density = particleScale;
+      applyDensity();
+      if (sun.shadow.mapSize.x === size) return;
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    },
     setBiome(b, instant) {
       biome = b;
       tintTarget.set(b.tint);
@@ -110,7 +125,7 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
       }
       partMat.color.set(b.particle.color);
       partMat.size = b.particle.size * 1.25;
-      partGeo.setDrawRange(0, Math.min(MAX_PARTICLES, b.particle.count));
+      applyDensity();
       partMat.blending = b.weather === 'fireflies' || b.weather === 'eclipse' ? AdditiveBlending : NormalBlending;
       partMat.needsUpdate = true;
       rain.visible = b.weather === 'petals';

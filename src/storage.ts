@@ -1,11 +1,13 @@
 import { BOSSES, HERO_IDS, heroUnlocked, LEVELS, LEVELS_PER_CHAPTER, SHARDS } from './game/catalog';
 import { dateKey, DAILY_REWARD } from './game/modes';
-import type { BossId, HeroId, SaveData, ShardId } from './game/types';
+import { cleanOak, noOak } from './game/oakTree';
+import { QUALITY_MODES, type QualityMode } from './game/quality';
+import type { BossId, HeroId, SaveData } from './game/types';
 
 export const SAVE_KEY = 'oakcrown.save';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 /** Các tham số chỉ để xem thử: có mặt một trong số này thì không ghi save. */
-export const PREVIEW_PARAMS = ['lang', 'country', 'chapter', 'tod', 'preview', 'capture', 'day', 'night', 'level', 'hero', 'boss', 'mode', 'runes', 'story'] as const;
+export const PREVIEW_PARAMS = ['lang', 'country', 'chapter', 'tod', 'preview', 'capture', 'day', 'night', 'level', 'hero', 'boss', 'mode', 'runes', 'story', 'oak', 'qa', 'scene', 'clean'] as const;
 
 export const defaultSave = (): SaveData => ({
   version: SAVE_VERSION,
@@ -14,7 +16,8 @@ export const defaultSave = (): SaveData => ({
   unlockedLevel: 1,
   selectedHero: 'xich_vi',
   languageMode: 'auto',
-  settings: { sound: true, haptics: true, reducedMotion: false },
+  settings: { sound: true, haptics: true, reducedMotion: false, musicVolume: 0.7, sfxVolume: 1, quality: 'auto', showFps: false },
+  oakUpgrades: noOak(),
   unlockedHeroes: ['xich_vi'],
   seenStoryIds: [],
   bestEndlessNight: 0,
@@ -41,7 +44,8 @@ export function syncProgress(save: SaveData): SaveData {
   return {
     ...save,
     unlockedHeroes: union(save.unlockedHeroes, HERO_IDS.filter((id) => heroUnlocked(id, save.unlockedLevel) || cleared.length * LEVELS_PER_CHAPTER >= LEVELS.length)),
-    discoveredShards: union(save.discoveredShards, SHARDS.filter((x) => cleared.includes(x.chapter)).map((x) => x.id)),
+    // mảnh suy ra hoàn toàn từ chương đã phá (save cũ gắn mảnh với Chương 3 được sửa lại)
+    discoveredShards: SHARDS.filter((x) => cleared.includes(x.chapter)).map((x) => x.id),
     defeatedBosses: union(save.defeatedBosses, BOSSES.filter((b) => cleared.includes(b.chapter)).map((b) => b.id)),
     chapterStars,
   };
@@ -55,6 +59,7 @@ export function isReadOnlySession(search: string): boolean {
 const int = (v: unknown, fallback: number, min = 0, max = 1e9): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.trunc(v))) : fallback;
 const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+const volume = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
 /** Nhận dữ liệu bất kỳ (kể cả bản cũ không có version) và trả về SaveData hợp lệ. */
@@ -74,7 +79,12 @@ export function migrate(raw: unknown): SaveData {
       sound: bool(settings.sound, d.settings.sound),
       haptics: bool(settings.haptics, d.settings.haptics),
       reducedMotion: bool(settings.reducedMotion, d.settings.reducedMotion),
+      musicVolume: volume(settings.musicVolume, d.settings.musicVolume),
+      sfxVolume: volume(settings.sfxVolume, d.settings.sfxVolume),
+      quality: QUALITY_MODES.includes(settings.quality as QualityMode) ? (settings.quality as QualityMode) : d.settings.quality,
+      showFps: bool(settings.showFps, d.settings.showFps),
     },
+    oakUpgrades: cleanOak(s.oakUpgrades),
     unlockedHeroes: d.unlockedHeroes, seenStoryIds: [], bestEndlessNight: 0, dailyBestScore: 0, discoveredShards: [], defeatedBosses: [], chapterStars: {},
   };
   if (manualLocale) out.manualLocale = manualLocale;
@@ -83,7 +93,6 @@ export function migrate(raw: unknown): SaveData {
   const old = Array.isArray(s.seenStoryChapters) ? s.seenStoryChapters.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 6).map((n) => `c${n}_in`) : [];
   out.seenStoryIds = [...new Set([...old, ...list<string>(s.seenStoryIds, (x) => /^c[1-6]_(in|out)$/.test(x))])];
   out.unlockedHeroes = [...new Set<HeroId>(['xich_vi', ...list<HeroId>(s.unlockedHeroes, (x) => HERO_IDS.includes(x as HeroId))])];
-  out.discoveredShards = list<ShardId>(s.discoveredShards, (x) => SHARDS.some((d) => d.id === x));
   out.defeatedBosses = list<BossId>(s.defeatedBosses, (x) => BOSSES.some((b) => b.id === x));
   out.bestEndlessNight = int(s.bestEndlessNight, 0);
   out.dailyBestScore = int(s.dailyBestScore, 0);

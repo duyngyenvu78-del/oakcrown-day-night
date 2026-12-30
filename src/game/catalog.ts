@@ -10,7 +10,8 @@ export * from './heroes';
 export const SHARDS: readonly ShardDef[] = [
   { id: 'dawn', chapter: 1, color: '#ffcf5a' },
   { id: 'noon', chapter: 2, color: '#fff08a' },
-  { id: 'dusk', chapter: 3, color: '#ff8a3d' },
+  // Chương 3 chỉ tìm thấy bia đá bị xé: không có mảnh
+  { id: 'dusk', chapter: 4, color: '#ff8a3d' },
   { id: 'daybreak', chapter: 5, color: '#ffa8c4' },
   { id: 'wolf_moon', chapter: 6, color: '#a9c4ff' },
 ];

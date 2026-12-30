@@ -2,6 +2,7 @@ import type { ModalId } from '../App';
 import { CHAPTERS, levelOrdinal } from '../game/catalog';
 import { phaseOf, PHASE_T } from '../game/timeCycle';
 import { modesUnlocked, ENDLESS_UNLOCK_LEVEL } from '../game/modes';
+import { anyOakAffordable } from '../game/oakTree';
 import type { LevelDef, SaveData } from '../game/types';
 import { format, useI18n } from '../i18n';
 import { BIOMES } from '../scene/biomes';
@@ -46,6 +47,9 @@ export function LobbyScreen({ focusRef, save, level, tod, onTod, onLevel, onPlay
         right={
           <>
             <button className="btn btn--icon topbar__cycle" onClick={cycle} aria-label={`${t('timeOfDay')}: ${t(phase)}`} data-qa="cycle">{icon}</button>
+            <button className="btn btn--icon oakbtn" onClick={() => onModal('oak')} aria-label={m.meta.title} title={m.meta.title} data-qa="oak">
+              🌳{anyOakAffordable(save) && <i className="oakbtn__dot" data-qa="oak-dot" />}
+            </button>
             <button className="btn btn--icon" onClick={() => onModal('settings')} aria-label={t('settings')} data-qa="settings">⚙️</button>
           </>
         }

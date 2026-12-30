@@ -10,8 +10,10 @@ export interface RuneDef {
   group: RuneGroup;
   icon: string;
   max: number;
+  /** thẻ bậc cao (không cộng dồn): Cổ Ngữ Hiếm làm chúng ra nhiều hơn */
+  rare: boolean;
 }
-const rune = (id: RuneId, group: RuneGroup, icon: string, max = 2): RuneDef => ({ id, group, icon, max });
+const rune = (id: RuneId, group: RuneGroup, icon: string, max = 2): RuneDef => ({ id, group, icon, max, rare: max === 1 });
 export const RUNES: readonly RuneDef[] = [
   rune('twin_berry', 'economy', '🍓'), rune('swift_axe', 'economy', '🪓'), rune('courage_pouch', 'economy', '🎒', 1),
   rune('wind_arrow', 'building', '🏹'), rune('oak_shield', 'building', '🛡️'), rune('wide_torch', 'building', '🔥', 1), rune('thick_resin', 'building', '🍯', 1),
@@ -20,14 +22,18 @@ export const RUNES: readonly RuneDef[] = [
 export const runeDef = (id: RuneId): RuneDef => RUNES.find((r) => r.id === id)!;
 export const stacksOf = (owned: readonly RuneId[], id: RuneId) => owned.reduce((n, x) => n + (x === id ? 1 : 0), 0);
 
-/** 3 thẻ khác nhau, chưa max, cố định theo seed. */
-export function offerRunes(seed: number, owned: readonly RuneId[]): RuneId[] {
+/** 3 thẻ khác nhau, chưa max, cố định theo seed. `rare` là cấp Cổ Ngữ Hiếm (0 = mọi thẻ như nhau). */
+export function offerRunes(seed: number, owned: readonly RuneId[], rare = 0): RuneId[] {
+  const weight = (id: RuneId) => (runeDef(id).rare ? 1 + 0.3 * rare : 1);
   const pool = RUNES.filter((r) => stacksOf(owned, r.id) < r.max).map((r) => r.id);
   let x = (Math.imul(seed, 2654435761) ^ 0x9e3779b9) >>> 0;
   const out: RuneId[] = [];
   while (out.length < 3 && pool.length) {
     x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
-    out.push(pool.splice(Math.floor((x / 4294967296) * pool.length), 1)[0]!);
+    let at = (x / 4294967296) * pool.reduce((n, id) => n + weight(id), 0);
+    let i = 0;
+    while (i < pool.length - 1 && at >= weight(pool[i]!)) at -= weight(pool[i++]!);
+    out.push(pool.splice(i, 1)[0]!);
   }
   return out;
 }

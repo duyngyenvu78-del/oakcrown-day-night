@@ -1,4 +1,5 @@
 import type { DailyModId, WeekRuleId } from '../game/modes';
+import type { OakId } from '../game/oakTree';
 import type { StoryId } from '../game/story';
 import type { BiomeId, BuildingId, EnemyId, HeroId, RuneId, ShardId, SynergyId, TribeId, WeatherId } from '../game/types';
 
@@ -128,7 +129,14 @@ export interface SeasonText {
   stories: Record<Exclude<StoryId, 'c1_in'>, string[]>;
 }
 
+/** Đại Thụ, cài đặt âm thanh / đồ họa, bia đá Chương 3. */
+export type MetaKey =
+  | 'title' | 'intro' | 'upgrade' | 'maxed' | 'reset' | 'lv' | 'reroll' | 'rare' | 'music' | 'sfx' | 'quality' | 'qAuto' | 'qLow' | 'qMedium' | 'qHigh'
+  | 'fps' | 'torn' | 'tornText';
+
 export interface Messages {
+  meta: Record<MetaKey, string>;
+  oak: Record<OakId, Pair>;
   season: SeasonText;
   ui: UiMessages;
   chapters: Record<BiomeId, ChapterText>;

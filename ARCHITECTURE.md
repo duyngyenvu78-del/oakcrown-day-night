@@ -6,7 +6,7 @@
 ## Landscape-first (đã khóa)
 Game thiết kế cho **cầm ngang hai tay**. Cỡ chuẩn: 667×375, 844×390, 932×430, 1024×768, 1280×720.
 - `public/manifest.webmanifest` `orientation: landscape`; `index.html` có meta `screen-orientation`. Khi gói Capacitor: Android `sensorLandscape`, iOS chỉ `LandscapeLeft/Right`.
-- `ui/RotateOverlay.tsx`: chỉ hiện khi dọc **và** rộng < 640px; đang đánh thì tạm dừng. iPad dọc (≥ 768) chơi bình thường. **Giữ hook bỏ qua `?capture=1`** (quay video 9:16 ở Prompt 5) và `?allowPortrait=1`. `privacy.html` là trang tĩnh, không bị chặn.
+- `ui/RotateOverlay.tsx`: chỉ hiện khi dọc **và** rộng < 640px; đang đánh thì tạm dừng. iPad dọc (≥ 768) chơi bình thường. Bỏ qua khi `?capture=1` (quay video 9:16) hoặc `?allowPortrait=1`. `privacy.html` là trang tĩnh, không bị chặn.
 - `index.css`: phần đầu là bố cục dọc; mọi bố cục ngang nằm ở khối "Landscape-first" cuối tệp.
 - Ban ngày/do thám: bảng công trình trượt mép phải (`--side`). Ban đêm: cần ảo 45% bên trái, nút chiêu xếp vòng cung quanh nút Đánh ở góc phải dưới (`--arc`, `--arc2`).
 - Camera đêm khi khung ngang đứng yên, thấy đủ 4 cửa hang (`nightBoard`); khung dọc vẫn bám tướng.
@@ -16,7 +16,7 @@ Game thiết kế cho **cầm ngang hai tay**. Cỡ chuẩn: 667×375, 844×390,
 |---|---|---|
 | `src/game/` | Kiểu, catalog, `timeCycle` — TypeScript thuần, không DOM/Three | không gì |
 | `src/storage.ts` | Save có version | `game` |
-| `src/i18n/` | 12 locale, dò 4 tầng | `game` (kiểu) |
+| `src/i18n/` | 12 locale (10 tải lười), dò 4 tầng | `game` (kiểu) |
 | `src/scene/` | Three.js: `meshes` (đảo thành), `castle`, `props`, `environment`, `OakcrownScene` (1 canvas) | `game` |
 | `src/screens/`, `src/ui/` | React DOM, đè lên canvas | `game`, `i18n` |
 | `App.tsx` | Trạng thái: `view`, màn, `tod`, save | tất cả |
@@ -45,7 +45,7 @@ Vòng pha: `day → dusk → night_ready → (runDawnHarvest) → dawn → day`.
 `phase, levelNumber, chapterIndex, nightNumber, totalNights, gold (Quả Mọng), wood, dayElapsed, daySoftDuration, plots[8], lastUndoAction?, courageBonusGold, harvestEvents[]`.
 `plots[i] = { id, level: 1|2|3, branch?: 'a'|'b', hp, maxHp, spentGold, spentWood } | null`; 0–3 vòng trong, 4–7 vòng ngoài, góc ở `PLOT_ANGLES`.
 
-`?capture=1` (phiên chỉ đọc) mở `window.oakcrownQA.give(gold, wood)` cho script chụp ảnh.
+`?qa=1` (phiên chỉ đọc) mở `window.oakcrownQA.give(gold, wood)` cho script chụp ảnh.
 
 ## Pha Ban Đêm (Prompt 3, đã xong)
 | File | Vai trò |
@@ -59,7 +59,7 @@ Vòng pha: `day → dusk → night_ready → (runDawnHarvest) → dawn → day`.
 
 Luồng: `dusk → night_ready → (beginNight) night → resolveNight → dawn` hoặc popup thắng màn (`applyVictory`) / thua.
 Thế trận đầu đêm được giữ nguyên trong controller; thử lại và bố trí lại dùng đúng bản đó (thiệt hại đêm thua bị hủy).
-`?capture=1`: `window.oakcrownQA.runner().qaStep(giây, hành động?)` để tua và đóng băng.
+`?qa=1`: `window.oakcrownQA.runner().qaStep(giây, hành động?)` để tua và đóng băng.
 
 Cân bằng nằm ở `ENEMY_STATS`, `BOSS_STATS`, `levels.ts`, `heroes.ts`, `BUILDINGS`. `defensePower/threatPower` pha ngày chỉ là ước lượng.
 
@@ -79,20 +79,34 @@ Cân bằng nằm ở `ENEMY_STATS`, `BOSS_STATS`, `levels.ts`, `heroes.ts`, `BU
 - Đêm Vĩnh Hằng là **chuỗi đêm không giới hạn** (đêm → bình minh → xây), không phải một đợt quái vô tận.
 - Săn Boss: đội hình dựng sẵn, vào thẳng trận, `timeLimit = 90`; hạ Boss là thắng.
 - Nút chiêu `roar`/`rain` = chiêu 1/chiêu 2 của tướng đang dùng; `trap` chỉ có ở Miên Lạc.
-- 5 Mảnh Nhật Thạch ứng với Chương 1, 2, 3, 5, 6 (Chương 4 không có mảnh).
+- 5 Mảnh Nhật Thạch ứng với Chương 1, 2, 4, 5, 6 (Chương 3 không có mảnh).
 - Save version 2. URL chỉ đọc thêm: `hero, boss, mode, runes, story`.
 - Đổi cân bằng: chạy `npm test` (có test "người chơi đúng ngân sách thắng được").
 - `BattleState` chưa lưu xuống `localStorage`: thoát giữa màn hoặc giữa Đêm Vĩnh Hằng là mất lượt (kỷ lục đêm vẫn được lưu).
 
-## Prompt 5 — Trau chuốt (hợp đồng)
-| Việc | Điểm nối sẵn có | Ràng buộc |
-|---|---|---|
-| Ambience Ngày/Đêm, nhạc chương | `audio/sound.ts` (WebAudio tổng hợp); đổi theo `phaseOf(tod)` và `chapter.weather` | Không tệp ngoài; tắt theo `settings.sound`; suspend khi ẩn tab |
-| VFX polish | `scene/combat.ts` (`burst`, `ripple`, `beams`), `environment.ts` | Không thêm light lúc chạy; tôn trọng `reducedMotion` |
-| Haptics native | `haptic()` là điểm duy nhất; thay bằng `@capacitor/haptics` | Tắt theo `settings.haptics` |
-| Đại Thụ Phục Hồi (meta ngoài trận) | Tiêu `save.seeds`; thêm `SaveData.oakNodes`, tăng `SAVE_VERSION` | Buff áp qua `Mods` như Thẻ Cổ Ngữ; không bán lấy tiền thật ở v1.0 |
-| Auto-scale FPS | Vòng `frame()` trong `OakcrownScene` (DPR, bóng, số hạt) | Giữ `PCFShadowMap`, một canvas |
-| `?capture=1` quay 9:16 | Đã là cờ chỉ đọc + `window.oakcrownQA` | Thêm chế độ ẩn UI |
+## Prompt 5 — Trau chuốt (đã xong)
+| File | Vai trò |
+|---|---|
+| `game/oakTree.ts`, `ui/OakTreeModal.tsx` | Đại Thụ Phục Hồi: 6 nhánh Lv.0–5, hoàn 100%. `oakMods()` chốt vào `BattleState.oak` lúc vào màn → `NightSetup.oak` |
+| `scene/oakBloom.ts`, `castle.setOak` | Rễ vàng, hoa, đèn lồng đầu cành, đom đóm (không gắn chấm tròn lên thân) |
+| `game/quality.ts` | 3 mức đồ họa và bộ đo EMA (Auto). Nằm ở `game/` vì `storage` dùng kiểu |
+| `i18n/loader.ts` | Chỉ `en`, `vi` trong bundle đầu; 10 locale còn lại `import()` |
+| `audio/ambience.ts`, `audio/sound.ts` | 6 cảnh âm nền tổng hợp; hai bus Nhạc / Hiệu ứng |
+| `haptics.ts` | `light/medium/heavy/success/warning`; Prompt 6 gọi `setHapticsDriver` |
+| `scene/vfx.ts`, `scene/combat.ts` | Tia nắng, quầng đuốc, bóng mây, phấn hoa; chớp va chạm, vệt chiêu, pháo hoa |
+| `screens/CaptureOverlay.tsx` | `?capture=1` 9:16; `&scene=dusk\|boss\|hero\|sunrise`, `&chapter`, `&hero`, `&clean=1`; R / Space |
 
-## Prompt 6 — Capacitor & CH Play
-`base: './'`, build ra `dist/`. Đặt `VITE_GEO_API_URL` nếu muốn Geo-IP trong app (nếu không: múi giờ + ngôn ngữ máy). Gắn `@capacitor/device` là `nativeLanguage()` tự dùng. Cần làm: nút Back Android, URL privacy công khai, splash. `monetization/hooks.ts` là no-op cho v1.1.
+- **Mảnh Nhật Thạch** thắp ở Chương 1, 2, 4, 5, 6 (Chương 3 chỉ có bia đá bị xé trong Biên Niên Sử). `discoveredShards` suy ra hoàn toàn từ chương đã phá.
+- Save **version 3**: `oakUpgrades`, `settings.{musicVolume, sfxVolume, quality, showFps}`.
+- Hook QA đổi từ `?capture=1` sang **`?qa=1`** (`window.oakcrownQA`). URL chỉ đọc thêm: `oak, qa, scene, clean`.
+- Cân bằng: máu Dạ Thực 3300 → 3000. Màn 30, Xích Vĩ: không nâng 2/5 seed, Đại Thụ Lv.1 4/5, Lv.2 5/5.
+
+## Prompt 6 — QA cuối & đóng gói (chưa làm)
+- [ ] QA toàn luồng 30 màn trên máy thật (Android Chrome, iOS Safari); đo FPS và nghe âm nền, rung.
+- [ ] `public/privacy.html`: rà nội dung, đặt URL công khai.
+- [ ] Thêm script `qa:release` (`npm test` + `build` + `shots`, báo dung lượng `dist/`).
+- [ ] Capacitor: Android `.aab` (`sensorLandscape`), iOS Xcode (chỉ `LandscapeLeft/Right`), nút Back Android, splash, icon.
+- [ ] Gắn `@capacitor/haptics` qua `setHapticsDriver`; `@capacitor/device` là `nativeLanguage()` tự dùng.
+- [ ] `base: './'` đã đúng; đặt `VITE_GEO_API_URL` nếu muốn Geo-IP trong app. `monetization/hooks.ts` là no-op cho v1.1.
+
+**Để sau khi xong hết prompt:** đại tu thẩm mỹ tổng thể và UI Sảnh (chưa làm ở Prompt 5).

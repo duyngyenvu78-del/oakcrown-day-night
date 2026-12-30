@@ -27,6 +27,8 @@ export interface DayVisual {
   hint: number | null;
   harvest: { seq: number; events: readonly HarvestEvent[] };
   dusk: boolean;
+  /** cảnh quay: không có huy hiệu cảnh báo, để mắt sói đỏ lộ ngoài cửa hang */
+  wild?: boolean;
 }
 
 const PLOT_TOP = COURT_TOP + 0.12;

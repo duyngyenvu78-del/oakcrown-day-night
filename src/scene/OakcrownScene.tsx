@@ -1,6 +1,8 @@
 // Một canvas WebGL duy nhất cho cả ứng dụng: EntryGate, Lobby và Do thám.
 import { useEffect, useRef, useState } from 'react';
 import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import type { OakUpgrades } from '../game/oakTree';
+import { createGovernor, type QualityMode } from '../game/quality';
 import { sampleAtmosphere } from '../game/timeCycle';
 import type { BiomeId, BuildingId, CaveDir, HeroId, ShardId } from '../game/types';
 import { useI18n } from '../i18n';
@@ -12,6 +14,7 @@ import { createDayLayer, type DayVisual } from './dayLayer';
 import { buildEnvironment } from './environment';
 import { buildWorld, CAVE_DIRS, CAVE_DISTANCE, CAVE_VECTORS, COURT_RADIUS, PLOT_POSITIONS } from './meshes';
 import { createTextures } from './textures';
+import { createSkyFx } from './vfx';
 
 export type SceneView = 'entry' | 'lobby' | 'stage' | 'day' | 'night';
 
@@ -36,6 +39,25 @@ export interface SceneProps {
   lookDir: { dir: CaveDir; seq: number } | null;
   /** toạ độ màn hình 8 bãi đất, báo mỗi khi camera đứng yên */
   onLayout: (plots: { x: number; y: number }[]) => void;
+  oak: OakUpgrades;
+  quality: QualityMode;
+  showFps: boolean;
+  /** máy quay của chế độ ?capture=1 */
+  cine?: Cine;
+}
+
+export interface Cine {
+  /** đổi số = cắt cảnh: nhảy thẳng tới khung mới, không lướt */
+  seq: number;
+  /** >1 lùi xa, <1 sát hơn */
+  zoom: number;
+  /** radian/giây máy quay trôi quanh cây */
+  drift: number;
+  frozen: boolean;
+  /** tán cây đặc (không làm mờ như khi chơi) */
+  solid?: boolean;
+  /** khung máy đặt tay, thay cho khung tự vừa khít của `view` */
+  shot?: { az: number; el: number; dist: number; tx: number; ty: number; tz: number };
 }
 
 const INTRO_FROM = 0.58;
@@ -70,7 +92,7 @@ const DAY_POINTS = [
   ...CAVE_DIRS.flatMap((d) => [0, 6.4].map((y) => new Vector3(CAVE_VECTORS[d][0] * (CAVE_DISTANCE + 0.6), y, CAVE_VECTORS[d][1] * (CAVE_DISTANCE + 0.6)))),
 ];
 
-function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial: SceneProps, onLost: (lost: boolean) => void) {
+function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: () => HTMLElement | null, initial: SceneProps, onLost: (lost: boolean) => void) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = ACESFilmicToneMapping;
   // PCFSoftShadowMap đã bị gỡ ở three mới; PCFShadowMap hiện là bóng mềm.
@@ -83,7 +105,14 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
   scene.add(world.root);
   const dayLayer = createDayLayer(world, tex);
   const combat = createCombat(world, tex);
-  const env = buildEnvironment(scene, tex, Math.min(window.innerWidth, window.innerHeight) < 600 ? 1024 : 2048);
+  // điện thoại: bóng tối đa 1024
+  const shadowCap = Math.min(window.innerWidth, window.innerHeight) < 600 ? 1024 : 2048;
+  const env = buildEnvironment(scene, tex, shadowCap);
+  const sky = createSkyFx(world.root, tex);
+  const governor = createGovernor(initial.quality);
+  let frames = 0;
+  let framesFrom = performance.now();
+  let drifted = 0;
 
   let props = initial;
   const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -110,7 +139,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     const rect = host.getBoundingClientRect();
     width = Math.max(1, Math.round(rect.width));
     height = Math.max(1, Math.round(rect.height));
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, governor.profile.dpr));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     const f = props.focusEl?.getBoundingClientRect();
@@ -122,6 +151,16 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     }
     safe = next;
     settledFrames = 0;
+  };
+
+  const applyQuality = () => {
+    const p = governor.profile;
+    env.setQuality(Math.min(p.shadow, shadowCap), p.particles);
+    world.setDensity(p.particles);
+    combat.setDensity(p.particles);
+    sky.setDensity(p.particles);
+    canvas.dataset.tier = governor.tier;
+    measure();
   };
 
   const isPortrait = () => safe.h > safe.w * 0.9;
@@ -146,6 +185,12 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
   };
 
   const goal = (): Pose => {
+    const shot = props.cine?.shot;
+    const out = shot ? { ...shot, ox: 0, oy: 0 } : frameView();
+    if (!props.cine) return out;
+    return { ...out, az: out.az + drifted, dist: out.dist * props.cine.zoom };
+  };
+  const frameView = (): Pose => {
     if (props.view === 'night') return nightPose();
     const portrait = isPortrait();
     let az: number;
@@ -246,9 +291,19 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
 
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
-    const real = Math.min(0.5, Math.max(0, (now - last) / 1000));
+    const raw = Math.max(0, (now - last) / 1000);
     last = now;
+    if (governor.sample(raw, props.view === 'day' || props.view === 'night')) applyQuality();
+    frames++;
+    if (now - framesFrom >= 500) {
+      const el = fpsEl();
+      if (el) el.textContent = `${Math.round((frames * 1000) / (now - framesFrom))} FPS`;
+      frames = 0;
+      framesFrom = now;
+    }
+    const real = props.cine?.frozen ? 0 : Math.min(0.5, raw);
     const dt = Math.min(0.05, real);
+    drifted += dt * (props.cine?.drift ?? 0);
     const motion = !still();
     time += dt;
     if (props.view === 'entry' && motion) orbit += dt * 0.055;
@@ -265,7 +320,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
       follow.z += (hero.z * 0.88 - follow.z) * k;
     }
     // thắng đêm: rạng đông bừng lên trong slow-motion
-    const todGoal = fight && fight.state.result === 'won' ? 1 : props.tod;
+    const todGoal = fight && fight.state.result === 'won' && !props.cine ? 1 : props.tod;
 
     if (introAt < INTRO_SECONDS) {
       introAt += real;
@@ -294,14 +349,15 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     const atmosphere = sampleAtmosphere(tod);
     const state = fight?.state;
     renderer.toneMappingExposure = env.update(atmosphere, time, real, pose.dist, motion, state && state.gust > 0 ? 1 : 0, state?.mist ? 1 : state?.weather === 'mist' ? 0.25 : state?.weather === 'snow' ? 0.3 : 0);
-    const wantFade = props.view === 'night' ? 0.2 : props.view === 'day' ? 0.3 : onBoard() ? 0.34 : 1;
+    const wantFade = props.cine?.solid ? 1 : props.view === 'night' ? 0.2 : props.view === 'day' ? 0.3 : onBoard() ? 0.34 : 1;
     fade += (wantFade - fade) * (motion ? Math.min(1, real * 7) : 1);
-    trunkFade += ((props.view === 'day' ? 0.42 : props.view === 'night' ? 0.34 : 1) - trunkFade) * (motion ? Math.min(1, real * 7) : 1);
+    trunkFade += ((props.cine?.solid ? 1 : props.view === 'day' ? 0.42 : props.view === 'night' ? 0.34 : 1) - trunkFade) * (motion ? Math.min(1, real * 7) : 1);
     world.castle.setFade(fade, trunkFade);
     // đợt gió thu tạt lửa: đuốc thu hẹp
     const torch = atmosphere.torch * (state && state.gust > 0 ? 0.4 : 1);
     // đang đánh thì sói trang trí trong hang/rặng cây nhường chỗ cho quái thật
     world.update(time, real, torch, fight ? 0 : atmosphere.wolfEyes, motion);
+    sky.update(atmosphere, tod, motion ? time : 0, camera, onBoard() || props.view === 'night', torch);
     if (fight) {
       dayLayer.setFallen(fight.state.structures.filter((t) => t.hp <= 0).map((t) => t.plot));
       combat.update(fight.state, time, fxDt, camera);
@@ -408,6 +464,22 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
     if (first || prev.activeCaves !== next.activeCaves) world.setActiveCaves(next.activeCaves);
     if (first || prev.hero !== next.hero) world.setHero(next.hero);
     if (first || prev.shards !== next.shards) world.setShards(next.shards);
+    if (first || prev.oak !== next.oak) world.setOak(next.oak);
+    if (!first && prev.quality !== next.quality) {
+      governor.setMode(next.quality);
+      applyQuality();
+    }
+    if (!first && next.cine && prev.cine?.seq !== next.cine.seq) {
+      // cắt cảnh: đặt thẳng thời khắc và khung hình
+      tod = next.tod;
+      pose = null;
+      from = null;
+      progress = 1;
+      drifted = 0;
+      follow.x = 0;
+      follow.z = 4;
+      combat.reset();
+    }
     if (next.view !== 'night' && prev.view === 'night') combat.setActive(false);
     if (next.view === 'night' && prev.night !== next.night) {
       combat.setActive(false);
@@ -420,7 +492,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
         const day = next.day;
         if (prev.view === 'stage') world.setPlot(null, next.blueprint);
         dayLayer.set(day);
-        world.setAlerts(CAVE_DIRS.filter((d) => day.alerts[d]));
+        world.setAlerts(day.wild ? null : CAVE_DIRS.filter((d) => day.alerts[d]));
         world.setRunes([day.selected, day.hint].filter((n): n is number => n !== null));
         world.faceFox(day.selected === null ? null : PLOT_POSITIONS[day.selected]!);
       }
@@ -463,7 +535,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
   };
 
   apply(initial, true);
-  measure();
+  applyQuality();
   start();
 
   return {
@@ -495,6 +567,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, initial:
 export function OakcrownScene(props: SceneProps) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const fps = useRef<HTMLOutputElement>(null);
   const controller = useRef<ReturnType<typeof createController> | null>(null);
   const [status, setStatus] = useState<'ok' | 'lost' | 'missing'>('ok');
   const latest = useRef(props);
@@ -503,7 +576,7 @@ export function OakcrownScene(props: SceneProps) {
 
   useEffect(() => {
     try {
-      controller.current = createController(host.current!, canvas.current!, latest.current, (lost) => setStatus(lost ? 'lost' : 'ok'));
+      controller.current = createController(host.current!, canvas.current!, () => fps.current, latest.current, (lost) => setStatus(lost ? 'lost' : 'ok'));
     } catch (e) {
       console.warn('WebGL', e);
       setStatus('missing');
@@ -516,12 +589,13 @@ export function OakcrownScene(props: SceneProps) {
 
   useEffect(
     () => controller.current?.update(props),
-    [props.hero, props.shards, props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout, props.night],
+    [props.hero, props.shards, props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout, props.night, props.oak, props.quality, props.cine],
   );
 
   return (
     <div ref={host} className="scene">
       <canvas ref={canvas} data-view={props.view} aria-hidden="true" />
+      {props.showFps && <output ref={fps} className="fps" data-qa="fps" />}
       {status !== 'ok' && <p className="scene__status">{t(status === 'lost' ? 'restoring3d' : 'webglMissing')}</p>}
     </div>
   );

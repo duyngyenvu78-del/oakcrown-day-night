@@ -1,21 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LanguageMode } from '../game/types';
 import { browserSignals, detectAuto, detectOffline, isLocale, nativeLanguage, RECHECK_DEBOUNCE_MS, urlOverride } from './detector';
-import de from './locales/de';
-import en from './locales/en';
-import es from './locales/es';
-import fr from './locales/fr';
-import id from './locales/id';
-import ja from './locales/ja';
-import ko from './locales/ko';
-import pt from './locales/pt';
-import th from './locales/th';
-import vi from './locales/vi';
-import zhCN from './locales/zh-CN';
-import zhTW from './locales/zh-TW';
+import { cachedMessages, fallbackMessages, loadMessages } from './loader';
 import type { Locale, Messages, UiKey } from './types';
-
-export const MESSAGES: Record<Locale, Messages> = { vi, en, ja, ko, 'zh-CN': zhCN, 'zh-TW': zhTW, th, id, fr, de, es, pt };
 
 export type Vars = Record<string, string | number>;
 export const format = (s: string, vars?: Vars): string => (vars ? s.replace(/\{(\w+)\}/g, (all, k: string) => String(vars[k] ?? all)) : s);
@@ -83,11 +70,25 @@ export function I18nProvider({ mode, manualLocale, onPreference, children }: Pro
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [override, manual, check]);
 
-  const m = MESSAGES[locale];
+  // Chunk ngôn ngữ chưa về: giữ ngôn ngữ đang hiện (lần đầu là en), không bao giờ để trắng màn hình.
+  const [, setLoaded] = useState(0);
+  const last = useRef<{ locale: Locale; m: Messages }>({ locale: 'en', m: fallbackMessages });
+  const ready = cachedMessages(locale);
+  if (ready) last.current = { locale, m: ready };
+  const { locale: shown, m } = last.current;
   useEffect(() => {
-    document.documentElement.lang = locale;
+    if (cachedMessages(locale)) return;
+    let alive = true;
+    loadMessages(locale).then(
+      () => alive && setLoaded((n) => n + 1),
+      (e) => console.warn('locale', locale, e),
+    );
+    return () => void (alive = false);
+  }, [locale]);
+  useEffect(() => {
+    document.documentElement.lang = shown;
     document.title = m.ui.appTitle;
-  }, [locale, m]);
+  }, [shown, m]);
 
   const value = useMemo<I18n>(
     () => ({

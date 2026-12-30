@@ -1,6 +1,10 @@
 // Âm thanh tổng hợp bằng Web Audio, không tệp ngoài.
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+/** bus hiệu ứng và bus nhạc/âm nền: hai thanh trượt riêng */
+let sfxBus: GainNode | null = null;
+let musicBus: GainNode | null = null;
+const volume = { music: 0.7, sfx: 1 };
 let noise: AudioBuffer | null = null;
 let enabled = true;
 
@@ -13,6 +17,12 @@ function ensure(): AudioContext | null {
     master = ctx.createGain();
     master.gain.value = 0.5;
     master.connect(ctx.destination);
+    sfxBus = ctx.createGain();
+    sfxBus.gain.value = volume.sfx;
+    sfxBus.connect(master);
+    musicBus = ctx.createGain();
+    musicBus.gain.value = volume.music;
+    musicBus.connect(master);
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -30,12 +40,27 @@ export function installAudioUnlock(): () => void {
 
 export function setSoundEnabled(on: boolean): void {
   enabled = on;
-  if (!on && ctx) void ctx.suspend();
+  if (ctx) void (on ? ctx.resume() : ctx.suspend());
 }
+
+export function setVolumes(music: number, sfxLevel: number): void {
+  volume.music = music;
+  volume.sfx = sfxLevel;
+  if (!ctx) return;
+  musicBus!.gain.setTargetAtTime(music, ctx.currentTime, 0.05);
+  sfxBus!.gain.setTargetAtTime(sfxLevel, ctx.currentTime, 0.05);
+}
+
+/** Cho âm nền: chỉ trả về khi đã được mở khóa bằng một lần chạm và đang bật tiếng. */
+export function musicOutput(): { ctx: AudioContext; out: GainNode; noise: AudioBuffer } | null {
+  return enabled && ctx && ctx.state === 'running' && musicBus && noise ? { ctx, out: musicBus, noise } : null;
+}
+export const suspendAudio = () => void (ctx?.state === 'running' && ctx.suspend());
+export const resumeAudio = () => void (enabled && ctx?.state === 'suspended' && ctx.resume());
 
 function tone(freq: number, dur: number, gain: number, type: OscillatorType = 'sine', delay = 0, endFreq = freq): void {
   const c = ensure();
-  if (!c || !master) return;
+  if (!c || !sfxBus) return;
   const t = c.currentTime + delay;
   const osc = c.createOscillator();
   const g = c.createGain();
@@ -45,14 +70,14 @@ function tone(freq: number, dur: number, gain: number, type: OscillatorType = 's
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(gain, t + 0.008);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  osc.connect(g).connect(master);
+  osc.connect(g).connect(sfxBus);
   osc.start(t);
   osc.stop(t + dur + 0.02);
 }
 
 function hiss(dur: number, gain: number, from: number, to: number, q = 1.2): void {
   const c = ensure();
-  if (!c || !master || !noise) return;
+  if (!c || !sfxBus || !noise) return;
   const t = c.currentTime;
   const src = c.createBufferSource();
   src.buffer = noise;
@@ -66,7 +91,7 @@ function hiss(dur: number, gain: number, from: number, to: number, q = 1.2): voi
   g.gain.setValueAtTime(0.0001, t);
   g.gain.linearRampToValueAtTime(gain, t + dur * 0.4);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(f).connect(g).connect(master);
+  src.connect(f).connect(g).connect(sfxBus);
   src.start(t);
   src.stop(t + dur + 0.02);
 }
@@ -160,8 +185,3 @@ export const sfx = {
     tone(1480, 0.4, 0.07, 'sine', 0.03);
   },
 };
-
-export function haptic(on: boolean, ms = 12): void {
-  // Chrome báo lỗi console nếu rung trước khi người dùng chạm lần nào
-  if (on && typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(ms);
-}

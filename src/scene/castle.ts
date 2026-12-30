@@ -6,6 +6,8 @@ import {
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SHARDS } from '../game/catalog';
 import type { ShardId } from '../game/types';
+import { oakTotal, type OakUpgrades } from '../game/oakTree';
+import { createOakBloom } from './oakBloom';
 import { basic, glowSprite, groundObjectAt, lambert, mesh, type Tinter } from './kit';
 import { mulberry32 } from './random';
 import type { Textures } from './textures';
@@ -18,6 +20,10 @@ export interface Castle {
   crystal: MeshStandardMaterial;
   /** thắp các Mảnh Nhật Thạch đã thu hồi */
   setShards(ids: readonly ShardId[]): void;
+  /** Đại Thụ Phục Hồi: rễ vàng, hoa, đèn lồng, đom đóm */
+  setOak(up: OakUpgrades): void;
+  setDensity(k: number): void;
+  update(time: number): void;
   /** Làm mờ tán lá khi do thám để không che bãi đất. */
   setFade(opacity: number, trunk?: number): void;
 }
@@ -82,15 +88,22 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   trunkGeo.computeVertexNormals();
   body.add(mesh(trunkGeo, bark));
 
-  // rễ bạnh bám xuống sân
+  // rễ bạnh bám xuống sân (vật liệu riêng để sáng vàng khi nâng Đại Thụ)
+  const rootMat = bark.clone();
+  const veinMat = new MeshBasicMaterial({ color: '#ffd24a', toneMapped: false, transparent: true, opacity: 0 });
+  const veins: Mesh[] = [];
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2 + 0.35;
     // chừa lối vào cổng ở phía +z
     if (Math.abs(a - Math.PI / 2) < 0.42) continue;
     const reach = 3.4 + rnd() * 0.6;
     const at = (r: number, y: number, twist = 0) => new Vector3(Math.cos(a + twist) * r, y, Math.sin(a + twist) * r);
-    body.add(mesh(tube([at(1.2, 2.0), at(2.2, 0.85, 0.06), at(3.0, 0.3, -0.04), at(reach, 0.14, 0.08)], 0.62, 0.13), bark));
-    body.add(mesh(new IcosahedronGeometry(0.2, 1), bark, Math.cos(a + 0.08) * reach, 0.18, Math.sin(a + 0.08) * reach));
+    body.add(mesh(tube([at(1.2, 2.0), at(2.2, 0.85, 0.06), at(3.0, 0.3, -0.04), at(reach, 0.14, 0.08)], 0.62, 0.13), rootMat));
+    // mạch vàng chạy dọc sống rễ (đường dài, không phải chấm tròn)
+    const vein = mesh(tube([at(1.5, 2.45), at(2.2, 1.34, 0.06), at(3.0, 0.6, -0.04), at(reach, 0.29, 0.08)], 0.085, 0.035), veinMat, 0, 0, 0, false);
+    veins.push(vein);
+    body.add(vein);
+    body.add(mesh(new IcosahedronGeometry(0.2, 1), rootMat, Math.cos(a + 0.08) * reach, 0.18, Math.sin(a + 0.08) * reach));
   }
   groundObjectAt(body, groundY);
   group.add(body);
@@ -165,18 +178,20 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   sunGlow.position.set(0, groundY + 3.35, 3.25);
   group.add(sunGlow);
 
-  // 5 Mảnh Nhật Thạch khảm vào đá cổng vòm (2 trụ, 2 vai vòm, đỉnh vòm); mảnh chưa thu hồi là hốc đá tối
+  // 5 Mảnh Nhật Thạch khảm vào cổng vòm (2 trụ, 2 vai vòm, giữa đỉnh cánh cửa — thấp hơn huy hiệu mặt trời); mảnh chưa thu hồi là hốc đá tối
   const socket = lambert('#3a2616');
-  const shardAt: [number, number][] = [[-1.02, 0.95], [-0.72, 2.64], [0, 2.94], [0.72, 2.64], [1.02, 0.95]];
+  const shardAt: [number, number][] = [[-1.02, 0.95], [-0.82, 2.56], [0, 2.22], [0.82, 2.56], [1.02, 0.95]];
   const face = gate.position.z + 0.37;
   const shards = SHARDS.map((def, i) => {
     const [x, y] = shardAt[i]!;
-    const hollow = mesh(new CylinderGeometry(0.27, 0.29, 0.08, 6), socket, x, groundY + y, face, false);
+    // mảnh giữa gắn thẳng lên mặt cửa gỗ, không lơ lửng
+    const z = x === 0 ? gate.position.z + 0.1 : face;
+    const hollow = mesh(new CylinderGeometry(0.27, 0.29, 0.08, 6), socket, x, groundY + y, z, false);
     hollow.rotation.x = Math.PI / 2;
-    const gem = mesh(new OctahedronGeometry(0.19), new MeshBasicMaterial({ color: def.color, toneMapped: false, fog: false }), x, groundY + y, face + 0.09, false);
+    const gem = mesh(new OctahedronGeometry(0.19), new MeshBasicMaterial({ color: def.color, toneMapped: false, fog: false }), x, groundY + y, z + 0.09, false);
     gem.scale.set(0.9, 1.35, 0.6);
     const halo = glowSprite(tex.glow, def.color, 0.8, 0.28);
-    halo.position.set(x, groundY + y, face + 0.25);
+    halo.position.set(x, groundY + y, z + 0.25);
     gem.visible = halo.visible = false;
     group.add(hollow, gem, halo);
     return { id: def.id, gem, halo };
@@ -270,15 +285,35 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   }
   crown.add(...prepass);
 
+  const tips: [number, number, number][] = [[3.9, 7.3, 1.2], [-3.9, 7.5, 0.9], [1.6, 8.4, 3.2], [-1.9, 8.6, 2.9], [3.0, 7.6, -2.6], [-3.0, 7.6, -2.6]];
+  const bloom = createOakBloom(tex, blobs, tips, groundY);
+  crown.add(bloom.flowers);
+  group.add(bloom.group);
+  bloom.set(0);
+  for (const v of veins) v.visible = false;
+
   return {
     group, lights, glows, flames, crystal,
     setShards(ids) {
       for (const s of shards) s.gem.visible = s.halo.visible = ids.includes(s.id);
     },
+    setOak(up) {
+      const root = Math.min(10, up.roots + up.bark);
+      const total = oakTotal(up);
+      const lit = total > 0 ? 0.35 + 0.65 * (root / 10) : 0;
+      for (const v of veins) v.visible = lit > 0;
+      veinMat.opacity = lit;
+      rootMat.emissive.set('#a86a00');
+      rootMat.emissiveIntensity = lit * 0.55;
+      bloom.set(total);
+    },
+    setDensity: (k) => bloom.setDensity(k),
+    update: (time) => bloom.update(time),
     setFade(opacity, trunk = 1) {
       // giữ depthWrite: chỉ lớp ngoài cùng hiện mờ, không chồng thành đám khói
       for (const m of [...leafMats, branchMat]) m.opacity = opacity;
-      bark.opacity = trunk;
+      bark.opacity = rootMat.opacity = trunk;
+      bloom.flowerMat.opacity = Math.min(1, opacity * 1.4);
       limbMat.opacity = trunk < 1 ? trunk * 0.7 : 1;
       const faded = opacity < 0.97;
       for (const o of crown.children) o.castShadow = opacity > 0.6;
