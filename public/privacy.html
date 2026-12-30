@@ -4,20 +4,55 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Oakcrown: Day &amp; Night — Privacy</title>
-<style>body{font:16px/1.6 system-ui,sans-serif;max-width:42rem;margin:0 auto;padding:2rem 1.25rem;background:#f6efdd;color:#2e2415}h1,h2{line-height:1.25}</style>
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 42rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; background: #f6efdd; color: #2e2415; }
+  h1, h2 { line-height: 1.25; }
+  nav { display: flex; justify-content: flex-end; gap: .5rem; }
+  nav a { display: inline-block; min-width: 44px; line-height: 44px; text-align: center; color: inherit; }
+  section + section { border-top: 1px solid #cfa968; margin-top: 2rem; }
+  section[hidden] + section { border-top: 0; margin-top: 0; }
+  [hidden] { display: none; }
+</style>
 </head>
 <body>
-<h1>Dữ liệu &amp; Quyền riêng tư</h1>
-<p><strong>Oakcrown: Day &amp; Night</strong> không yêu cầu tài khoản, không quảng cáo, không theo dõi.</p>
-<h2>Chọn ngôn ngữ</h2>
-<p>Ở chế độ tự động, game đọc <strong>mã quốc gia ẩn danh</strong> (ví dụ “VN”) do máy chủ lưu trữ gắn sẵn, chỉ để chọn ngôn ngữ. Game <strong>không lưu địa chỉ IP</strong>, không dùng cookie, không ghi nhật ký và <strong>không xin quyền GPS/vị trí</strong>. Khi ngoại tuyến, game dùng múi giờ và ngôn ngữ của thiết bị.</p>
-<h2>Dữ liệu trên máy</h2>
-<p>Tiến trình và cài đặt chỉ lưu trong bộ nhớ cục bộ của thiết bị. Xóa dữ liệu ứng dụng sẽ xóa toàn bộ.</p>
-<hr>
-<h1 lang="en">Data &amp; Privacy</h1>
-<div lang="en">
-<p>No account, no ads, no tracking. In automatic language mode the game reads an <strong>anonymous country code</strong> provided by the host, only to pick a language. <strong>No IP address is stored</strong>, no cookies, no logs, and <strong>no GPS or location permission</strong> is ever requested. Offline, the device time zone and language are used. Progress and settings stay in local storage on your device.</p>
-</div>
+<nav><a href="?lang=vi" hreflang="vi">VI</a><a href="?lang=en" hreflang="en">EN</a></nav>
+
+<section lang="vi">
+  <h1>Dữ liệu &amp; Quyền riêng tư</h1>
+  <p><strong>Oakcrown: Day &amp; Night</strong> không yêu cầu tài khoản, không quảng cáo, không theo dõi và không bán dữ liệu.</p>
+  <h2>Dữ liệu trên thiết bị</h2>
+  <p>Tiến trình chơi và cài đặt chỉ lưu trên thiết bị của bạn (<code>localStorage</code>), dùng được khi ngoại tuyến. Chúng tôi không nhận được dữ liệu này. Xóa dữ liệu trang web hoặc gỡ ứng dụng sẽ xóa toàn bộ.</p>
+  <h2>Tự chọn ngôn ngữ</h2>
+  <p>Khi chạy trên web ở chế độ tự động, game gọi <code>/api/geo</code> để đọc <strong>mã quốc gia ẩn danh</strong> (ví dụ “VN”), chọn ngôn ngữ rồi bỏ đi. Game <strong>không lưu địa chỉ IP</strong>, không dùng cookie và không ghi nhật ký. Như mọi trang web, nhà cung cấp máy chủ phải xử lý địa chỉ IP để gửi dữ liệu về máy bạn. Khi ngoại tuyến, game dựa vào múi giờ và ngôn ngữ của thiết bị. Chọn ngôn ngữ bằng tay thì không cần gọi mạng.</p>
+  <h2>Quyền truy cập</h2>
+  <p><strong>Không thu thập vị trí GPS</strong>, không xin quyền định vị, danh bạ, máy ảnh hay micro.</p>
+  <h2>Trẻ em và thay đổi</h2>
+  <p>Game không thu thập thông tin cá nhân của bất kỳ ai, kể cả trẻ em. Nếu chính sách thay đổi, trang này được cập nhật kèm ngày mới.</p>
+  <p><small>Cập nhật: 30/12/2026</small></p>
+</section>
+
+<section lang="en">
+  <h1>Data &amp; Privacy</h1>
+  <p><strong>Oakcrown: Day &amp; Night</strong> has no accounts, no ads, no tracking and never sells data.</p>
+  <h2>Data on your device</h2>
+  <p>Progress and settings are stored only on your device (<code>localStorage</code>) and work offline. We never receive them. Clearing site data or uninstalling the app deletes everything.</p>
+  <h2>Automatic language</h2>
+  <p>On the web, in automatic mode, the game calls <code>/api/geo</code> to read an <strong>anonymous country code</strong> (for example “VN”), picks a language and discards it. The game <strong>stores no IP address</strong>, uses no cookies and keeps no logs. As with any website, the hosting provider has to process your IP address to deliver the response. Offline, the device time zone and language are used. Choosing a language manually needs no network request.</p>
+  <h2>Permissions</h2>
+  <p><strong>No GPS location is collected</strong>. No location, contacts, camera or microphone permission is requested.</p>
+  <h2>Children and changes</h2>
+  <p>The game collects no personal information from anyone, children included. If this notice changes, this page is updated with a new date.</p>
+  <p><small>Updated: 30 December 2026</small></p>
+</section>
+
 <p><a href="./">← Oakcrown</a></p>
+<script>
+  // ?lang= rồi tới ngôn ngữ máy; không có JavaScript thì hiện cả hai bản
+  var lang = new URLSearchParams(location.search).get('lang') || navigator.language || 'en';
+  var show = /^vi/i.test(lang) ? 'vi' : 'en';
+  document.documentElement.lang = show;
+  document.querySelectorAll('section').forEach(function (s) { s.hidden = s.lang !== show; });
+</script>
 </body>
 </html>

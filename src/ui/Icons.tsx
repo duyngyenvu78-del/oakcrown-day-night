@@ -65,7 +65,7 @@ export const ICONS = {
   castle: [fill('M3 4h3v3h2V4h3v3h2V4h3v3h2V4h3v7h-2v11H5V11H3ZM9.500 16v6h5v-6a2.500 2.500 0 0 0-5 0Z')],
   bombs: [fill(circle(8.500, 16, 5.500)), fill(circle(17, 13, 4.500)), line('M9 11c0-4 2-7 5-8M16.500 9C16 6 15 4 14 3', 1.8), soft('M14 3c2-2 5-1.500 6 0-2 1.500-4 2-6 0Z')],
   wing: [fill('M2 5c8-2 16 0 20 6-3 0-4 .5-5 1.500l3 2c-3 0-4 .5-5 1.500l2 2.500c-7 2-14-3-15-13.500Z')],
-  heart: [fill('M12 21S2.500 15 2.500 8.500A5 5 0 0 1 12 6a5 5 0 0 1 9.500 2.500C21.500 15 12 21 12 21Z')],
+  drop: [fill('M12 2c3 5 7.500 8.500 7.500 13a7.500 7.500 0 0 1-15 0C4.500 10.500 9 7 12 2Z'), soft('M8.500 15a3.500 4 0 0 0 3.500 4v-2a2 2 0 0 1-1.800-2Z')],
   flame: [fill('M12 1.500c1 5 7 7 7 13a7 7.500 0 0 1-14 0c0-3 1.500-5 3-6 0 2 1 3 2 3.500-1-4 0-8 2-10.500Z'), soft('M12 12c2 2.500 3.500 3.500 3.500 6a3.500 3.500 0 0 1-7 0c0-2 2-3.500 3.500-6Z')],
   sprout: [line('M12 22v-9', 2.6), fill('M12 13C11 7 7 5 2 5.500 2.500 11 6 14 12 13ZM12 11c1-6 5-9 10-8.500C21.500 8 18 12 12 11Z')],
   dash: [line('M2 7h9M2 12h6M2 17h9', 2.4), fill('M11 4l11 8-11 8 3.500-8Z')],
@@ -93,7 +93,7 @@ export type IconName = keyof typeof ICONS;
 /** emoji còn nằm trong dữ liệu game (catalog, rune, tướng…) → icon tương ứng lúc hiển thị */
 const FROM_EMOJI: Record<string, IconName> = {
   '🍓': 'berry', '🪵': 'wood', '🌿': 'leaf', '🦉': 'owl', '🐻': 'bear', '🔔': 'bell', '🐇': 'trap', '🦊': 'fox', '🐰': 'rabbit',
-  '🏹': 'bow', '🛡️': 'shield', '🔥': 'flame', '❤️': 'heart', '📜': 'scroll', '🌱': 'sprout', '💥': 'burst', '🏰': 'castle', '🍒': 'bombs',
+  '🏹': 'bow', '🛡️': 'shield', '🔥': 'flame', '🩸': 'drop', '📜': 'scroll', '🌱': 'sprout', '💥': 'burst', '🏰': 'castle', '🍒': 'bombs',
   '🌕': 'bloodmoon', '🪽': 'wing', '🐺': 'wolf', '🦇': 'bat', '🐗': 'boar', '🦨': 'marten', '🦌': 'stag', '🪓': 'axe', '🎒': 'pouch',
   '🍯': 'honey', '💨': 'dash', '✨': 'spark', '📣': 'horn', '🌠': 'meteor', '👑': 'crown', '🐦‍⬛': 'crow', '🌘': 'eclipse', '🌑': 'eclipse',
 };

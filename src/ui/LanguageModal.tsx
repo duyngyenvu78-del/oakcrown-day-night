@@ -1,5 +1,6 @@
 import { useI18n } from '../i18n';
 import { LOCALES, NATIVE_NAMES } from '../i18n/types';
+import { Icon } from './Icons';
 import { Modal } from './Modal';
 
 export function LanguageModal({ onClose }: { onClose: () => void }) {
@@ -7,7 +8,7 @@ export function LanguageModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={t('language')} onClose={onClose}>
       <button className="btn row row--auto" aria-pressed={mode === 'auto'} onClick={() => { chooseAuto(); onClose(); }}>
-        <span>📍 {t('languageAuto')}<small>{t('languageAutoHint')}</small></span>
+        <span><strong><Icon name="globe" /> {t('languageAuto')}</strong><small>{t('languageAutoHint')}</small></span>
         <b>{mode === 'auto' ? '✓' : ''}</b>
       </button>
       <div className="langs">

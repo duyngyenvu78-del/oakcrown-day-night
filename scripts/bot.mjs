@@ -58,3 +58,52 @@ export function playLevel(sim, night, levelNumber, hero = 'xich_vi', seed = 1, o
     b = sim.startDay(sim.resolveNight(sim.beginNight(ready), night.nightOutcome(s)));
   }
 }
+
+/* ---------- `node scripts/bot.mjs`: đánh đủ 30 màn, in bảng cân bằng ----------
+ * Thoát mã 1 chỉ khi có lỗi kỹ thuật (crash, trận không kết thúc). Thua là số liệu cân bằng, không phải lỗi. */
+async function report() {
+  const { createServer } = await import('vite');
+  const root = new URL('..', import.meta.url).pathname;
+  const server = await createServer({ root, configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+  let broken = 0;
+  try {
+    const sim = await server.ssrLoadModule('/src/game/daySim.ts');
+    const night = await server.ssrLoadModule('/src/game/night/nightSim.ts');
+    const tree = await server.ssrLoadModule('/src/game/oakTree.ts');
+    const { heroUnlocked } = await server.ssrLoadModule('/src/game/heroes.ts');
+    const oakAt = (lv) => tree.oakMods(Object.fromEntries(tree.OAK_IDS.map((id) => [id, lv])));
+    const SEEDS = [1, 2, 3];
+    const run = (no, hero, oak) =>
+      SEEDS.filter((seed) => {
+        try {
+          const r = playLevel(sim, night, no, hero, seed, oak);
+          if (r.state.result === 'running') {
+            broken++;
+            console.log(`TREO  màn ${no} ${hero} seed ${seed}: quá 400 giây chưa ngã ngũ`);
+          }
+          return r.won;
+        } catch (e) {
+          broken++;
+          console.log(`CRASH màn ${no} ${hero} seed ${seed}: ${e.stack?.split('\n').slice(0, 3).join(' | ')}`);
+          return false;
+        }
+      }).length;
+    console.log('Màn | Đại Thụ 0 | Lv.1 | Lv.3 | tướng tốt nhất khác (Lv.1)   — số trận thắng / 3 seed');
+    const hard = [];
+    for (let no = 1; no <= 30; no++) {
+      const wins = [0, 1, 3].map((lv) => run(no, 'xich_vi', lv ? oakAt(lv) : undefined));
+      const others = ['tram_son', 'mien_lac', 'ngan_da'].filter((h) => heroUnlocked(h, no)).map((h) => [h, run(no, h, oakAt(1))]);
+      const best = others.sort((a, b) => b[1] - a[1])[0];
+      const top = Math.max(wins[2], best?.[1] ?? 0);
+      if (top < 2) hard.push(no);
+      console.log(`${String(no).padStart(3)} | ${wins[0]}/3       | ${wins[1]}/3  | ${wins[2]}/3  | ${best ? `${best[0]} ${best[1]}/3` : '—'}`);
+    }
+    console.log(hard.length ? `Bot khó thắng (kể cả Đại Thụ Lv.3): màn ${hard.join(', ')} — cần người thật kiểm cảm giác.` : 'Bot thắng được cả 30 màn ở ít nhất một cấu hình.');
+    console.log(`Lỗi kỹ thuật (treo/crash): ${broken}`);
+  } finally {
+    await server.close();
+  }
+  process.exit(broken ? 1 : 0);
+}
+
+if (process.argv[1]?.endsWith('bot.mjs')) await report();

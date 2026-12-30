@@ -116,10 +116,21 @@ Cân bằng nằm ở `ENEMY_STATS`, `BOSS_STATS`, `levels.ts`, `heroes.ts`, `BU
 - Đèn của bìa và đèn trăng luôn nằm trong cảnh, chỉ đổi `intensity`.
 - Chữ/biểu tượng mới dùng `Icon`, không dùng emoji.
 
-## Prompt 6 — QA cuối & đóng gói (chưa làm)
-- [ ] QA toàn luồng 30 màn trên máy thật (Android Chrome, iOS Safari); đo FPS và nghe âm nền, rung.
-- [ ] `public/privacy.html`: rà nội dung, đặt URL công khai.
-- [ ] Thêm script `qa:release` (`npm test` + `build` + `shots`, báo dung lượng `dist/`).
-- [ ] Capacitor: Android `.aab` (`sensorLandscape`), iOS Xcode (chỉ `LandscapeLeft/Right`), nút Back Android, splash, icon.
-- [ ] Gắn `@capacitor/haptics` qua `setHapticsDriver`; `@capacitor/device` là `nativeLanguage()` tự dùng.
-- [ ] `base: './'` đã đúng; đặt `VITE_GEO_API_URL` nếu muốn Geo-IP trong app. `monetization/hooks.ts` là no-op cho v1.1.
+## Prompt 6 — QA cuối và đóng gói (đã xong phần trong repo)
+| File | Vai trò |
+|---|---|
+| `scripts/qa-release.mjs` (`npm run qa:release`) | tsc, test, build, bot 30 màn, dist, locale, từ cấm, chữ Việt hardcode, tài sản, smoke Chrome, rò rỉ, dọn dẹp |
+| `scripts/leak.mjs` (`npm run qa:leak`) | đếm listener, timer, rAF, AudioContext, tài nguyên WebGL qua nhiều vòng chơi |
+| `scripts/audit.mjs` | kiểm bố cục dùng chung với `shots.mjs` |
+| `node scripts/bot.mjs` | bảng cân bằng 30 màn |
+| `src/platform/native.ts` | vỏ Capacitor qua `window.Capacitor.Plugins` (không import gói; web là no-op) |
+| `capacitor.config.ts`, `BUILD_STORE.md`, `store-assets/README.md` | đóng gói và tài sản store (Capacitor **8**) |
+
+Còn lại, cần người làm:
+- [ ] Chốt `appId`; thêm email liên hệ vào `public/privacy.html`; deploy lại.
+- [ ] Cài Capacitor, JDK 21, `cap add android`; sửa Manifest (`sensorLandscape`, `appCategory="game"`), icon, splash (xem `BUILD_STORE.md`).
+- [ ] QA máy thật Android và iOS: FPS, âm thanh, rung, tai thỏ, 30 màn.
+- [ ] Nút Back Android (cần `@capacitor/app`).
+- [ ] Feature graphic 1024×500 và ảnh chụp cửa hàng.
+
+`monetization/hooks.ts` là no-op cho v1.1.

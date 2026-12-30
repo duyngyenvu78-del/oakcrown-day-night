@@ -11,7 +11,9 @@
     "preview": "vite preview",
     "icons": "node scripts/gen-icons.mjs",
     "test": "node scripts/test-core.mjs",
-    "shots": "node scripts/shots.mjs"
+    "shots": "node scripts/shots.mjs",
+    "qa:leak": "node scripts/leak.mjs",
+    "qa:release": "node scripts/qa-release.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -1,5 +1,6 @@
 // Chuỗi ưu tiên: (1) thủ công → (2) Geo-IP ẩn danh → (3) múi giờ + ngôn ngữ máy → (4) kiểm lại khi quay lại app.
 import { COUNTRY_LOCALE, MULTILINGUAL, TIMEZONE_COUNTRY } from './geoMap';
+import { getDeviceLocaleCode, isNative } from '../platform/native';
 import { LOCALES, type Locale } from './types';
 
 export const GEO_TIMEOUT_MS = 1500;
@@ -90,12 +91,6 @@ export async function detectAuto(input: DetectInput): Promise<{ locale: Locale; 
   return { locale: detectOffline(input.timeZone, input.languages, input.deviceLanguage), source: 'offline' };
 }
 
-interface CapacitorGlobal {
-  isNativePlatform?: () => boolean;
-  Plugins?: { Device?: { getLanguageCode(): Promise<{ value: string }> } };
-}
-const capacitor = () => (globalThis as { Capacitor?: CapacitorGlobal }).Capacitor;
-
 export function browserSignals() {
   let timeZone: string | undefined;
   try {
@@ -106,18 +101,11 @@ export function browserSignals() {
   const languages = navigator.languages?.length ? [...navigator.languages] : [navigator.language];
   const geoUrl = geoEndpoint({
     protocol: location.protocol,
-    native: capacitor()?.isNativePlatform?.() ?? false,
+    native: isNative(),
     online: navigator.onLine !== false,
     apiUrl: import.meta.env?.VITE_GEO_API_URL as string | undefined,
   });
   return { timeZone, languages, geoUrl };
 }
 
-/** Hook cho @capacitor/device khi đóng gói (Prompt 6). */
-export async function nativeLanguage(): Promise<string | null> {
-  try {
-    return (await capacitor()?.Plugins?.Device?.getLanguageCode())?.value ?? null;
-  } catch {
-    return null;
-  }
-}
+export { getDeviceLocaleCode as nativeLanguage };

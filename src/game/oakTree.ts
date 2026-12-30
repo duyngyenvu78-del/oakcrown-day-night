@@ -9,7 +9,7 @@ export const OAK_NODES: readonly { id: OakId; currency: OakCurrency; icon: strin
   { id: 'bark', currency: 'crowns', icon: '🛡️', step: 0.08 },
   { id: 'bow', currency: 'crowns', icon: '🏹', step: 0.05 },
   { id: 'flame', currency: 'seeds', icon: '🔥', step: 0.06 },
-  { id: 'blood', currency: 'seeds', icon: '❤️', step: 0.06 },
+  { id: 'blood', currency: 'seeds', icon: '🩸', step: 0.06 },
   { id: 'lore', currency: 'seeds', icon: '📜', step: 0.25 },
 ];
 export const OAK_IDS: readonly OakId[] = OAK_NODES.map((n) => n.id);

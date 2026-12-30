@@ -3,7 +3,7 @@
   "short_name": "Oakcrown",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#14203a",
   "theme_color": "#2b3f2a",
