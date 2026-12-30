@@ -1,18 +1,33 @@
 import { BOSSES, HERO_IDS, heroUnlocked, LEVELS, LEVELS_PER_CHAPTER, SHARDS } from './game/catalog';
+import { PITY_LEGENDARY, PITY_PURPLE } from './game/gacha';
+import { cleanGear, starterGear } from './game/gear';
+import { cleanLogin } from './game/loginRewards';
 import { dateKey, DAILY_REWARD } from './game/modes';
+import { cleanQuests, freshQuests } from './game/quests';
 import { cleanOak, noOak } from './game/oakTree';
 import { QUALITY_MODES, type QualityMode } from './game/quality';
 import type { BossId, HeroId, SaveData } from './game/types';
 
 export const SAVE_KEY = 'oakcrown.save';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 /** Các tham số chỉ để xem thử: có mặt một trong số này thì không ghi save. */
-export const PREVIEW_PARAMS = ['lang', 'country', 'chapter', 'tod', 'preview', 'capture', 'day', 'night', 'level', 'hero', 'boss', 'mode', 'runes', 'story', 'oak', 'qa', 'scene', 'clean'] as const;
+export const PREVIEW_PARAMS = ['lang', 'country', 'chapter', 'tod', 'preview', 'capture', 'day', 'night', 'level', 'hero', 'boss', 'mode', 'runes', 'story', 'oak', 'qa', 'scene', 'clean', 'gear', 'chest', 'afk', 'day7', 'quests', 'map'] as const;
 
 export const defaultSave = (): SaveData => ({
   version: SAVE_VERSION,
   crowns: 120,
   seeds: 3,
+  gold: 1200,
+  gems: 300,
+  chestKeys: 5,
+  silverKeys: 10,
+  upgradeDust: 30,
+  passPoints: 0,
+  gear: starterGear(),
+  pity: { purple: 0, legendary: 0 },
+  afk: { lastClaimAt: Date.now() },
+  login: { claimed: 0 },
+  quests: freshQuests(),
   unlockedLevel: 1,
   selectedHero: 'xich_vi',
   languageMode: 'auto',
@@ -72,6 +87,17 @@ export function migrate(raw: unknown): SaveData {
     version: SAVE_VERSION,
     crowns: int(s.crowns, d.crowns),
     seeds: int(s.seeds, d.seeds),
+    gold: int(s.gold, d.gold),
+    gems: int(s.gems, d.gems),
+    chestKeys: int(s.chestKeys, d.chestKeys),
+    silverKeys: int(s.silverKeys, d.silverKeys),
+    upgradeDust: int(s.upgradeDust, d.upgradeDust),
+    passPoints: int(s.passPoints, d.passPoints),
+    gear: cleanGear(s.gear),
+    pity: { purple: int(obj(s.pity).purple, 0, 0, PITY_PURPLE - 1), legendary: int(obj(s.pity).legendary, 0, 0, PITY_LEGENDARY - 1) },
+    afk: { lastClaimAt: int(obj(s.afk).lastClaimAt, d.afk.lastClaimAt, 0, 1e14) },
+    login: cleanLogin(s.login),
+    quests: cleanQuests(s.quests),
     unlockedLevel: int(s.unlockedLevel, d.unlockedLevel, 1, LEVELS.length),
     selectedHero: HERO_IDS.includes(s.selectedHero as HeroId) ? (s.selectedHero as HeroId) : d.selectedHero,
     languageMode: s.languageMode === 'manual' && manualLocale ? 'manual' : 'auto',

@@ -1,3 +1,5 @@
+import type { InnateId, Rarity, Slot, TemplateId } from '../game/gear';
+import type { QuestId } from '../game/quests';
 import type { DailyModId, WeekRuleId } from '../game/modes';
 import type { OakId } from '../game/oakTree';
 import type { StoryId } from '../game/story';
@@ -134,7 +136,16 @@ export type MetaKey =
   | 'title' | 'intro' | 'upgrade' | 'maxed' | 'reset' | 'lv' | 'reroll' | 'rare' | 'music' | 'sfx' | 'quality' | 'qAuto' | 'qLow' | 'qMedium' | 'qHigh'
   | 'fps' | 'torn' | 'tornText';
 
+export type KingdomKey =
+  | 'oakShort' | 'fused' | 'gear' | 'chest' | 'afk' | 'day7' | 'quests' | 'power' | 'gold' | 'gems' | 'chestKeys' | 'silverKeys' | 'dust' | 'passPoints' | 'fight' | 'equip' | 'unequip' | 'equipped' | 'upgradeSlot' | 'fuse' | 'fuseAll' | 'slotLevel' | 'maxed' | 'emptySlot' | 'innates' | 'silverChest' | 'goldChest' | 'pityPurple' | 'pityLegendary' | 'open' | 'skip' | 'done' | 'perHour' | 'per2h' | 'waiting' | 'claim' | 'claimGift' | 'rateTitle' | 'dayN' | 'claimed' | 'comeTomorrow' | 'allClaimed' | 'daily' | 'weekly' | 'claimAll' | 'received' | 'bagEmpty' | 'stageChip';
+
 export interface Messages {
+  kingdom: Record<KingdomKey, string>;
+  slots: Record<Slot, string>;
+  rarities: Record<Rarity, string>;
+  items: Record<TemplateId, string>;
+  innates: Record<InnateId, string>;
+  quests: Record<QuestId, string>;
   meta: Record<MetaKey, string>;
   oak: Record<OakId, Pair>;
   season: SeasonText;

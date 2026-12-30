@@ -11,6 +11,10 @@ export type BossId = 'iron_fang' | 'night_dancer' | 'smoke_monkey' | 'frost_stag
 export type ShardId = 'dawn' | 'noon' | 'dusk' | 'daybreak' | 'wolf_moon';
 export type CaveDir = 'north' | 'east' | 'south' | 'west';
 export type { RuneId } from './runes';
+import type { Pity } from './gacha';
+import type { GearState } from './gear';
+import type { LoginState } from './loginRewards';
+import type { QuestState } from './quests';
 import type { OakUpgrades } from './oakTree';
 import type { QualityMode } from './quality';
 export type WeatherId = 'fireflies' | 'petals' | 'leaves' | 'mist' | 'snow' | 'eclipse';
@@ -121,6 +125,18 @@ export interface SaveData {
   version: number;
   crowns: number;
   seeds: number;
+  /** ví Sảnh (V2) */
+  gold: number;
+  gems: number;
+  chestKeys: number;
+  silverKeys: number;
+  upgradeDust: number;
+  passPoints: number;
+  gear: GearState;
+  pity: Pity;
+  afk: { lastClaimAt: number };
+  login: LoginState;
+  quests: QuestState;
   unlockedLevel: number;
   selectedHero: HeroId;
   languageMode: LanguageMode;

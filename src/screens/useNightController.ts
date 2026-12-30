@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { sfx } from '../audio/sound';
 import { beginNight, reopenDay, startNightCombat, type BattleState } from '../game/daySim';
 import { nightOutcome, nightStars, remainingEnemies } from '../game/night/nightSim';
+import { trackQuest } from '../game/quests';
 import type { HeroId, SaveData } from '../game/types';
 import { DAILY_SECONDS, modesUnlocked } from '../game/modes';
 import { applyVictory, claimDaily, recordEndless, type Reward } from '../storage';
@@ -51,6 +52,7 @@ export function useNightController({ active, day, save, update, hero }: Options)
         const s = next.state;
         next.releaseAll();
         const mode = battle.run?.mode ?? 'campaign';
+        update((old) => trackQuest(old, 'battle'));
         if (result === 'lost') {
           const boss = s.boss?.alive ? Math.max(1, Math.round((s.boss.hp / s.boss.maxHp) * 100)) : null;
           setPopup({ kind: 'defeat', enemies: remainingEnemies(s), boss, nights: battle.nightNumber - 1 });
@@ -62,7 +64,7 @@ export function useNightController({ active, day, save, update, hero }: Options)
           const date = battle.run!.date!;
           const score = Math.max(0, Math.round((DAILY_SECONDS - s.time) * 10)) + castle;
           const { reward } = claimDaily(latest.current.save, date, score);
-          update((old) => claimDaily(old, date, score).save);
+          update((old) => trackQuest(claimDaily(old, date, score).save, 'win'));
           setPopup({ kind: 'daily', score, reward, castle });
           return;
         }
@@ -75,7 +77,7 @@ export function useNightController({ active, day, save, update, hero }: Options)
         const stars = nightStars(s);
         const before = latest.current.save;
         const { reward, save: after } = applyVictory(before, battle.levelNumber, stars);
-        update((old) => applyVictory(old, battle.levelNumber, stars).save);
+        update((old) => trackQuest(applyVictory(old, battle.levelNumber, stars).save, 'win'));
         const unlocked: Unlocks = {
           heroes: after.unlockedHeroes.filter((id) => !before.unlockedHeroes.includes(id)),
           shards: after.discoveredShards.filter((id) => !before.discoveredShards.includes(id)),

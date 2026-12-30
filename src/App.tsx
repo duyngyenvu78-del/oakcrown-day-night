@@ -25,7 +25,12 @@ import { NightHud } from './screens/NightHud';
 import { useDayController } from './screens/useDayController';
 import { useNightController } from './screens/useNightController';
 import { loadSave, writeSave } from './storage';
+import { AfkModal } from './ui/AfkModal';
+import { ChestModal } from './ui/ChestModal';
 import { CodexModal } from './ui/CodexModal';
+import { GearModal } from './ui/GearModal';
+import { Login7DayModal } from './ui/Login7DayModal';
+import { QuestsModal } from './ui/QuestsModal';
 import { GuideModal } from './ui/GuideModal';
 import { HeroModal } from './ui/HeroModal';
 import { LanguageModal } from './ui/LanguageModal';
@@ -39,7 +44,10 @@ import { RotateOverlay, useRotateNeeded } from './ui/RotateOverlay';
 import { RuneChoiceModal } from './ui/RuneChoiceModal';
 import { StorySlideModal } from './ui/StorySlideModal';
 
-export type ModalId = 'map' | 'codex' | 'hero' | 'settings' | 'language' | 'guide' | 'privacy' | 'endless' | 'daily' | 'oak';
+export type ModalId = 'map' | 'codex' | 'hero' | 'settings' | 'language' | 'guide' | 'privacy' | 'endless' | 'daily' | 'oak' | 'gear' | 'chest' | 'afk' | 'day7' | 'quests';
+
+/** tham số mở thẳng một hộp thoại ở Sảnh (phiên chỉ đọc) */
+const MODAL_PARAMS: readonly ModalId[] = ['oak', 'gear', 'chest', 'afk', 'day7', 'quests', 'map'];
 
 function readParams() {
   const q = new URLSearchParams(location.search);
@@ -67,7 +75,7 @@ function readParams() {
     capture: q.get('capture') === '1',
     /** phiên QA chỉ-đọc: mở window.oakcrownQA */
     qa: q.get('qa') === '1',
-    oak: q.get('oak') === '1',
+    open: MODAL_PARAMS.find((id) => q.get(id) === '1') ?? null,
   };
 }
 
@@ -77,10 +85,16 @@ export function App() {
 }
 
 function Game({ params }: { params: ReturnType<typeof readParams> }) {
-  const [save, setSave] = useState<SaveData>(() => loadSave());
+  const [save, setSave] = useState<SaveData>(() => {
+    const loaded = loadSave();
+    // ?afk=1 giả lập đã tuần tra 8 giờ (phiên chỉ đọc)
+    return params.open === 'afk' ? { ...loaded, afk: { lastClaimAt: Date.now() - 8 * 3600_000 } } : loaded;
+  });
+  // ghi ngay lần mở đầu để mốc treo máy của người mới không bị đặt lại mỗi lần tải trang
+  useEffect(() => void writeSave(save, location.search), []);
   const current = levelByOrdinal(save.unlockedLevel);
   const [view, setView] = useState<SceneView>(
-    params.day || params.combat || params.boss || params.runes ? 'day' : params.preview ? 'stage' : params.chapter || params.mode || params.story || params.oak ? 'lobby' : 'entry',
+    params.day || params.combat || params.boss || params.runes ? 'day' : params.preview ? 'stage' : params.chapter || params.mode || params.story || params.open ? 'lobby' : 'entry',
   );
   const [levelNo, setLevelNo] = useState(() => {
     if (params.boss) return params.boss * LEVELS_PER_CHAPTER;
@@ -93,7 +107,7 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
     return (params.chapter - 1) * LEVELS_PER_CHAPTER + 1;
   });
   const [tod, setTod] = useState<number>(params.tod ?? (params.preview ? PHASE_T.day : PHASE_T.morning));
-  const [modal, setModal] = useState<ModalId | null>(params.oak ? 'oak' : params.mode);
+  const [modal, setModal] = useState<ModalId | null>(params.open ?? params.mode);
   const [plot, setPlot] = useState<number | null>(null);
   const [building, setBuilding] = useState<BuildingId>('berry_garden');
   const [focusEl, setFocusEl] = useState<HTMLElement | null>(null);
@@ -356,7 +370,7 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
       {modal === 'codex' && <CodexModal save={save} onStory={(id) => setStory([id])} onClose={close} />}
       {modal === 'hero' && (
         <HeroModal
-          unlockedLevel={save.unlockedLevel}
+          unlocked={save.unlockedHeroes}
           selected={save.selectedHero}
           onSelect={(selectedHero) => update((s) => ({ ...s, selectedHero }))}
           onClose={close}
@@ -384,6 +398,11 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
           onClose={close}
         />
       )}
+      {modal === 'gear' && <GearModal save={save} update={update} onClose={close} />}
+      {modal === 'chest' && <ChestModal save={save} update={update} still={reducedMotion} onClose={close} />}
+      {modal === 'afk' && <AfkModal save={save} update={update} onClose={close} />}
+      {modal === 'day7' && <Login7DayModal save={save} update={update} onClose={close} />}
+      {modal === 'quests' && <QuestsModal save={save} update={update} onClose={close} />}
       {modal === 'language' && <LanguageModal onClose={close} />}
       {modal === 'guide' && <GuideModal onClose={close} />}
       {modal === 'privacy' && <PrivacyModal onClose={close} />}

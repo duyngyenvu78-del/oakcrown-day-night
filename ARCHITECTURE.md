@@ -134,3 +134,28 @@ Còn lại, cần người làm:
 - [ ] Feature graphic 1024×500 và ảnh chụp cửa hàng.
 
 `monetization/hooks.ts` là no-op cho v1.1.
+
+## Oakcrown V2 — Đợt 1: meta giữ chân (đã xong)
+| File | Vai trò |
+|---|---|
+| `game/gear.ts` | 6 ô, 5 bậc, `ItemKey = "mẫu:bậc"` xếp chồng trong `bag`; **cấp gắn vào Ô** (đổi đồ không mất cấp); ghép 3→1; `computeHeroPower`; `activeInnates` |
+| `game/gacha.ts` | Rương Bạc / Vàng, `RATES`, bảo hiểm 10 (Tím) và 50 (Vàng 90% / Đỏ 10%), nhận `rng` |
+| `game/afk.ts` | Tích tối đa 12 h; hạt ngẫu nhiên = mốc nhận trước nên xem trước khớp lúc nhận |
+| `game/loginRewards.ts`, `game/quests.ts`, `game/rewards.ts` | 7 ngày; 5 nhiệm vụ ngày + 4 tuần + Điểm Vé Mùa; `grant(save, loot)` |
+| `ui/{Gear,Chest,Afk,Login7Day,Quests}Modal.tsx`, `ui/Loot.tsx` | Giao diện hai cột cho 667×375 |
+
+- Save **version 4**: `gold, gems, chestKeys, silverKeys, upgradeDust, passPoints, gear, pity, afk, login, quests`. `crowns`/`seeds` vẫn là tiền của Đại Thụ. App ghi save một lần lúc mở để giữ mốc treo máy.
+- URL chỉ đọc thêm: `gear, chest, afk, day7, quests, map` (`=1` mở thẳng hộp thoại; `afk=1` giả lập 8 h).
+- Tiến độ nhiệm vụ được cộng **bên trong** hàm hành động (`upgradeGear`, `fuseGear`, `openChest`, `claimAfk`); trận đấu cộng `battle`/`win` ở `useNightController`.
+- Chưa tác động vào combat: Lực Chiến và các nội tại `start_troop, gate_x2, merge_fire, rage_haste, castle_hp` (đã hiển thị trên đồ Tím trở lên). Đang chạy thật: `afk_gold`, `afk_dust`, `power_up`.
+
+### Hợp đồng cho Đợt 2 (combat)
+- **Bản đồ nhiều làn theo chương:** khai báo số làn và đường đi trong `game/levels.ts` (mỗi `ChapterDef`), `nightSim` đọc từ đó; không đặt số làn trong scene.
+- **Triệu hồi & Merge 2-in-1 trong trận:** hai quân cùng loại cùng cấp → một quân cấp kế; thuần TS trong `game/night/`, độc lập với ghép 3→1 của Trang Bị.
+- **Vua Cáo dẫn đoàn quân qua Cổng Nhân** `+Lính` / `x2 Đạn`: số quân đầu = gốc + số `start_troop`; mỗi `gate_x2` cộng 12% tỷ lệ xuất hiện cổng x2.
+- **Tiến hóa chiêu Đỏ:** chiêu tướng đổi dạng khi vũ khí bậc `red`.
+- Đầu trận chốt `activeInnates(save.gear)` và `computeHeroPower(save)` vào `NightSetup` (như `oak`): `merge_fire` (đạn nổ lửa khi ghép), `rage_haste`, `castle_hp` (+10%).
+
+### Hợp đồng cho Đợt 3 (kiếm tiền)
+- Gói Nạp Đầu, VIP (bỏ quảng cáo, x2 tốc độ), Oakcrown Pass (tiêu `passPoints`).
+- Năm điểm thưởng tự nguyện đi qua `monetization.requestBonus(placement)`; đã có `open_free_silver_chest`, `afk_quick_2h`; thêm ba điểm: hồi sinh sau thua, x2 thưởng thắng màn, đổi lại thẻ Cổ Ngữ. Chỉ hiện nút khi SDK báo sẵn sàng; `npm run qa:release` đang cấm chữ quảng cáo trong mã, phải nới lúc đó.

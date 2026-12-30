@@ -1,10 +1,10 @@
-import { HERO_COLORS, HEROES, heroUnlocked, SYNERGIES } from '../game/catalog';
+import { HERO_COLORS, HEROES, SYNERGIES } from '../game/catalog';
 import type { HeroId } from '../game/types';
 import { format, useI18n } from '../i18n';
 import { Glyph, Icon } from './Icons';
 import { Modal } from './Modal';
 
-export function HeroModal({ unlockedLevel, selected, onSelect, onClose }: { unlockedLevel: number; selected: HeroId; onSelect: (id: HeroId) => void; onClose: () => void }) {
+export function HeroModal({ unlocked, selected, onSelect, onClose }: { unlocked: readonly HeroId[]; selected: HeroId; onSelect: (id: HeroId) => void; onClose: () => void }) {
   const { t, m } = useI18n();
   const ui = m.season.ui;
   return (
@@ -12,7 +12,7 @@ export function HeroModal({ unlockedLevel, selected, onSelect, onClose }: { unlo
       <ul className="cards">
         {HEROES.map((h) => {
           const [name, title, bio, weapon, s1, s1d, s2, s2d] = m.heroes[h.id];
-          const open = heroUnlocked(h.id, unlockedLevel);
+          const open = unlocked.includes(h.id);
           const pairs = SYNERGIES.filter((s) => s.tribes.length === 2 && s.tribes.includes(h.tribe));
           return (
             <li key={h.id} className={`card hero${open ? '' : ' hero--locked'}`} data-qa={`hero-${h.id}`}>

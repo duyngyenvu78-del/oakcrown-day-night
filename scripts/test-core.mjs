@@ -128,13 +128,15 @@ await test('storage: mặc định người mới, migration an toàn', () => {
   const s = storage.defaultSave();
   assert.deepEqual([s.crowns, s.seeds, s.unlockedLevel, s.selectedHero, s.languageMode], [120, 3, 1, 'xich_vi', 'auto']);
   assert.ok(!('lives' in s));
-  assert.deepEqual(storage.loadSave(memory('{hỏng')), s);
-  assert.deepEqual(storage.loadSave(null), s);
+  // mốc treo máy là giờ hiện tại nên bỏ ra khi so
+  const same = (x) => assert.deepEqual({ ...x, afk: null }, { ...s, afk: null });
+  same(storage.loadSave(memory('{hỏng')));
+  same(storage.loadSave(null));
   const m = storage.migrate({ crowns: -5, unlockedLevel: 999, selectedHero: 'x', settings: { sound: false, haptics: 'y' }, lives: 4 });
-  assert.deepEqual([m.version, m.crowns, m.unlockedLevel, m.selectedHero, m.settings.sound, m.settings.haptics, m.lives], [3, 0, 30, 'xich_vi', false, true, 4]);
+  assert.deepEqual([m.version, m.crowns, m.unlockedLevel, m.selectedHero, m.settings.sound, m.settings.haptics, m.lives], [storage.SAVE_VERSION, 0, 30, 'xich_vi', false, true, 4]);
   assert.equal(storage.writeSave(s, '', memory('{"version":99}')), false, 'không đè save bản mới hơn');
   const broken = { getItem: () => { throw new Error('chặn'); }, setItem: () => {} };
-  assert.deepEqual(storage.loadSave(broken), s);
+  same(storage.loadSave(broken));
   assert.equal(storage.writeSave(s, '', broken), false);
 });
 
@@ -1111,9 +1113,9 @@ await test('quality: Auto hạ mức khi chậm, trả lại khi mượt; khóa 
   assert.ok(p.low.particles > 0);
 });
 
-await test('storage v3: save Prompt 1–4.5 được nâng cấp an toàn', () => {
+await test('storage: save Prompt 1–4.5 được nâng cấp an toàn', () => {
   const old = storage.migrate({ version: 2, crowns: 900, seeds: 30, unlockedLevel: 12, settings: { sound: false, haptics: true, reducedMotion: true } });
-  assert.equal(old.version, 3);
+  assert.equal(old.version, storage.SAVE_VERSION);
   assert.deepEqual(old.oakUpgrades, oakTree.noOak());
   assert.deepEqual(old.settings, { sound: false, haptics: true, reducedMotion: true, musicVolume: 0.7, sfxVolume: 1, quality: 'auto', showFps: false });
   assert.deepEqual([old.crowns, old.seeds], [900, 30]);
@@ -1129,6 +1131,182 @@ await test('i18n: chỉ en + vi vào bundle đầu, 10 ngôn ngữ còn lại im
   assert.deepEqual([...src.matchAll(/^import \w+ from '\.\/locales\/([\w-]+)'/gm)].map((m) => m[1]).sort(), ['en', 'vi']);
   assert.deepEqual([...src.matchAll(/import\('\.\/locales\/([\w-]+)'\)/g)].map((m) => m[1]).sort(), WANT.filter((l) => l !== 'en' && l !== 'vi').sort());
   for (const l of WANT) for (const id of oakTree.OAK_IDS) assert.ok(messages[l][`oak.${id}.0`] && messages[l][`oak.${id}.1`], `${l} ${id}`);
+});
+
+/* ---------- Oakcrown V2: Trang Bị, Rương, AFK, Tân Thủ, Nhiệm Vụ ---------- */
+const gear = await load('/src/game/gear.ts');
+const gacha = await load('/src/game/gacha.ts');
+const afk = await load('/src/game/afk.ts');
+const login = await load('/src/game/loginRewards.ts');
+const quests = await load('/src/game/quests.ts');
+const rewards = await load('/src/game/rewards.ts');
+const fresh = () => storage.defaultSave();
+const NOW = new Date(2026, 5, 15, 12); // thứ Hai
+
+await test('gear: 6 ô, 5 bậc, mỗi ô ≥ 2 mẫu, nội tại theo bậc', () => {
+  assert.deepEqual([gear.SLOTS.length, gear.RARITIES.length], [6, 5]);
+  for (const slot of gear.SLOTS) assert.ok(gear.TEMPLATE_IDS.filter((t) => gear.TEMPLATES[t].slot === slot).length >= 2, slot);
+  const at = (rarity) => gear.activeInnates({ ...gear.starterGear(), equipped: { weapon: `oak_bow:${rarity}` } }).length;
+  assert.deepEqual(gear.RARITIES.map(at), [0, 0, 1, 2, 3]);
+  const s = fresh();
+  assert.equal(s.gear.equipped.weapon, 'oak_bow:green');
+  assert.equal(s.gear.bag['autumn_cloak:green'], 3);
+});
+await test('gear: cường hóa gắn vào ô, đổi đồ không mất cấp, tối đa Lv.30', () => {
+  let s = gear.upgradeGear(fresh(), 'weapon', NOW);
+  assert.equal(s.gear.levels.weapon, 2);
+  assert.deepEqual([s.gold, s.upgradeDust], [1200 - 100, 30 - 2]);
+  s = rewards.grant(s, { items: ['dawn_blade:purple'] });
+  s = gear.equip(s, 'dawn_blade:purple');
+  assert.deepEqual([s.gear.equipped.weapon, s.gear.levels.weapon], ['dawn_blade:purple', 2]);
+  s = gear.unequip(s, 'weapon');
+  assert.ok(!s.gear.equipped.weapon && s.gear.bag['dawn_blade:purple'] === 1, 'tháo ra đồ còn nguyên');
+  assert.equal(gear.equip(s, 'sun_lantern:red'), s, 'không mặc đồ chưa có');
+  let rich = { ...fresh(), gold: 1e8, upgradeDust: 1e6 };
+  for (let i = 0; i < 40; i++) rich = gear.upgradeGear(rich, 'ring', NOW);
+  assert.equal(rich.gear.levels.ring, gear.SLOT_MAX);
+  const poor = { ...fresh(), gold: 0 };
+  assert.equal(gear.upgradeGear(poor, 'weapon', NOW), poor);
+});
+await test('gear: fuseGear 3→1, đang mặc thì ô trỏ sang món mới, Đỏ không ghép', () => {
+  let s = fresh();
+  assert.equal(gear.fuseGear(s, 'oak_bow:green', NOW), null, 'chỉ 1 món');
+  s = rewards.grant(s, { items: ['oak_bow:green', 'oak_bow:green'] });
+  const r = gear.fuseGear(s, 'oak_bow:green', NOW);
+  assert.equal(r.made, 'oak_bow:blue');
+  assert.equal(r.save.gear.equipped.weapon, 'oak_bow:blue');
+  assert.deepEqual(r.save.gear.bag, { 'oak_bow:blue': 1, 'autumn_cloak:green': 3 });
+  const red = { ...s, gear: { ...s.gear, bag: { 'oak_bow:red': 9 } } };
+  assert.equal(gear.fuseGear(red, 'oak_bow:red', NOW), null);
+});
+await test('gear: fuseAllEligible ghép dây chuyền, computeHeroPower tăng theo đồ / cấp / Đại Thụ', () => {
+  const s = rewards.grant(fresh(), { items: Array(6).fill('autumn_cloak:green') });
+  const all = gear.fuseAllEligible(s, NOW);
+  assert.equal(all.made.length, 4); // 9 Lục → 3 Lam → 1 Tím
+  assert.equal(all.save.gear.bag['autumn_cloak:purple'], 1);
+  assert.ok(!all.save.gear.bag['autumn_cloak:green'] && !all.save.gear.bag['autumn_cloak:blue']);
+  assert.equal(all.save.quests.progress.w_fuse, 3);
+  assert.equal(gear.fuseAllEligible(all.save, NOW).save, all.save);
+  const base = gear.computeHeroPower(fresh());
+  const worn = gear.equip(all.save, 'autumn_cloak:purple');
+  assert.ok(gear.computeHeroPower(worn) > base);
+  assert.ok(gear.computeHeroPower(gear.upgradeGear(worn, 'cloak', NOW)) > gear.computeHeroPower(worn));
+  assert.ok(gear.computeHeroPower({ ...worn, oakUpgrades: { ...worn.oakUpgrades, roots: 3 } }) > gear.computeHeroPower(worn));
+  assert.ok(gear.computeHeroPower({ ...worn, selectedHero: 'tram_son' }) !== gear.computeHeroPower(worn));
+});
+await test('gacha: tỷ lệ cộng 100%, rơi đúng phân bố, giá ưu tiên chìa', () => {
+  for (const id of ['silver', 'gold']) assert.equal(Object.values(gacha.RATES[id]).reduce((a, b) => a + b, 0), 100);
+  const rng = rewards.seededRng(7);
+  const seen = {};
+  for (let i = 0; i < 20000; i++) {
+    const { key } = gacha.pullOne('silver', { purple: 0, legendary: 0 }, rng);
+    assert.ok(gear.isItemKey(key));
+    const r = gear.parseKey(key).rarity;
+    seen[r] = (seen[r] ?? 0) + 1;
+  }
+  assert.ok(Math.abs(seen.green / 20000 - 0.65) < 0.02 && Math.abs(seen.purple / 20000 - 0.05) < 0.01 && !seen.gold && !seen.red);
+  const s = fresh();
+  assert.deepEqual(gacha.chestPrice(s, 'gold', 1), { currency: 'chestKeys', amount: 1 });
+  assert.deepEqual(gacha.chestPrice(s, 'gold', 10), { currency: 'gems', amount: 900 });
+  assert.deepEqual(gacha.chestPrice({ ...s, silverKeys: 0 }, 'silver', 1), { currency: 'gold', amount: 300 });
+  assert.equal(gacha.openChest(s, 'gold', 10, rng, NOW), null, 'không đủ Đá');
+  const ten = gacha.openChest(s, 'silver', 10, rng, NOW);
+  assert.equal(ten.items.length, 10);
+  assert.equal(ten.save.silverKeys, 0);
+  assert.equal(ten.save.quests.progress.w_chest, 5);
+  assert.deepEqual(ten.save.pity, { purple: 0, legendary: 0 }, 'Rương Bạc không tính bảo hiểm');
+});
+await test('gacha: Pity 10 chắc chắn Tím, Pity 50 chắc chắn Vàng/Đỏ, reset đúng', () => {
+  const low = () => 0; // luôn lăn ra bậc thấp nhất
+  let pity = { purple: 0, legendary: 0 };
+  const got = [];
+  for (let i = 1; i <= 100; i++) {
+    const r = gacha.pullOne('gold', pity, low);
+    pity = r.pity;
+    got.push(gear.parseKey(r.key).rarity);
+  }
+  got.forEach((r, i) => {
+    const n = i + 1;
+    assert.equal(r, n % 50 === 0 ? 'gold' : n % 10 === 0 ? 'purple' : 'blue', `lượt ${n}`);
+  });
+  const high = () => 0.999;
+  assert.equal(gear.parseKey(gacha.pullOne('gold', { purple: 0, legendary: 49 }, high).key).rarity, 'red');
+  assert.deepEqual(gacha.pullOne('gold', { purple: 7, legendary: 20 }, high).pity, { purple: 0, legendary: 0 });
+  let n = 0;
+  const purpleRoll = () => (n++ === 0 ? 0.8 : 0); // 80 → Tím
+  assert.deepEqual(gacha.pullOne('gold', { purple: 3, legendary: 20 }, purpleRoll).pity, { purple: 0, legendary: 21 });
+});
+await test('afk: kẹp 12h, tăng theo chương, xem trước khớp lúc nhận, nhận xong về 0', () => {
+  const H = 3600_000;
+  const t0 = NOW.getTime();
+  const s = { ...fresh(), afk: { lastClaimAt: t0 } };
+  assert.equal(afk.afkElapsed(s, t0 + 99 * H), 12 * H);
+  assert.equal(afk.afkElapsed(s, t0 - H), 0);
+  assert.equal(afk.afkPending(s, t0 + 8 * H).gold, 960);
+  assert.deepEqual(afk.afkPending(s, t0 + 13 * H), afk.afkPending(s, t0 + 12 * H));
+  assert.ok(afk.afkRates({ ...s, unlockedLevel: 26 }).goldPerHour > afk.afkRates(s).goldPerHour);
+  assert.equal(afk.claimAfk(s, t0 + 1000), null);
+  const preview = afk.afkPending(s, t0 + 8 * H);
+  const r = afk.claimAfk(s, t0 + 8 * H);
+  assert.deepEqual(r.loot, preview);
+  assert.equal(r.save.gold, s.gold + 960);
+  assert.equal(r.save.afk.lastClaimAt, t0 + 8 * H);
+  assert.equal(afk.afkPending(r.save, t0 + 8 * H).gold, 0);
+  assert.equal(r.save.quests.progress.d_afk, 1);
+});
+await test('loginRewards: mỗi ngày 1 ô, ngày 2 vũ khí Tím, ngày 7 Miên Lạc hoặc 500 Đá', () => {
+  let s = fresh();
+  const day = (n) => `2026-06-${String(n).padStart(2, '0')}`;
+  s = login.claimLogin(s, day(1)).save;
+  assert.deepEqual([s.gold, s.chestKeys], [1700, 8]);
+  assert.equal(login.claimLogin(s, day(1)), null);
+  s = login.claimLogin(s, day(2)).save;
+  assert.equal(s.gear.bag['dawn_blade:purple'], 1);
+  assert.equal(login.claimLogin(s, day(1)), null, 'vặn lùi đồng hồ không nhận được');
+  for (let n = 3; n <= 6; n++) s = login.claimLogin(s, day(n)).save;
+  const seven = login.claimLogin(s, day(9));
+  assert.ok(seven.save.unlockedHeroes.includes('mien_lac'));
+  assert.ok(storage.syncProgress(seven.save).unlockedHeroes.includes('mien_lac'));
+  assert.equal(login.claimLogin(seven.save, day(10)), null);
+  const owned = login.claimLogin({ ...s, unlockedHeroes: ['xich_vi', 'mien_lac'] }, day(9));
+  assert.deepEqual(owned.loot, { gems: 500 });
+  assert.equal(owned.save.gems, s.gems + 500);
+});
+await test('quests: 5 ngày + 4 tuần, tăng tiến độ, nhận thưởng + passPoints, reset ngày/tuần', () => {
+  assert.deepEqual([quests.QUESTS.filter((x) => x.scope === 'daily').length, quests.QUESTS.filter((x) => x.scope === 'weekly').length], [5, 4]);
+  let s = { ...fresh(), quests: quests.freshQuests(NOW) };
+  assert.equal(quests.claimQuest(s, 'd_battle', NOW), null);
+  s = quests.trackQuest(s, 'battle', 1, NOW);
+  for (let i = 0; i < 5; i++) s = quests.trackQuest(s, 'win', 1, NOW);
+  assert.deepEqual([s.quests.progress.d_battle, s.quests.progress.w_win], [1, 3]);
+  const one = quests.claimQuest(s, 'd_battle', NOW);
+  assert.deepEqual([one.save.chestKeys, one.save.passPoints], [6, 20]);
+  assert.equal(quests.claimQuest(one.save, 'd_battle', NOW), null);
+  const week = quests.claimAllQuests(one.save, 'weekly', NOW);
+  assert.deepEqual([week.save.chestKeys, week.save.passPoints], [9, 100]);
+  const tomorrow = quests.rollQuests(week.save.quests, new Date(2026, 5, 16));
+  assert.deepEqual([tomorrow.progress.d_battle, tomorrow.progress.w_win, tomorrow.claimed], [undefined, 3, ['w_win']]);
+  const nextWeek = quests.rollQuests(week.save.quests, new Date(2026, 5, 22));
+  assert.deepEqual([nextWeek.progress, nextWeek.claimed], [{}, []]);
+});
+await test('storage v4: save cũ giữ crowns/seeds và nhận quà khởi đầu; dữ liệu bẩn bị lọc', () => {
+  const old = storage.migrate({ version: 3, crowns: 777, seeds: 9, unlockedLevel: 12 });
+  assert.deepEqual([old.version, old.crowns, old.seeds], [4, 777, 9]);
+  assert.deepEqual([old.gold, old.gems, old.chestKeys, old.silverKeys, old.upgradeDust, old.passPoints], [1200, 300, 5, 10, 30, 0]);
+  assert.deepEqual(old.gear, gear.starterGear());
+  assert.ok(Math.abs(old.afk.lastClaimAt - Date.now()) < 5000);
+  const bad = storage.migrate({ gold: -5, gear: { bag: { 'ru:green': 3, 'oak_bow:pink': 2, 'oak_bow:blue': 2.7 }, equipped: { weapon: 'oak_bow:red', ring: 'oak_bow:blue' }, levels: { weapon: 99 } }, pity: { purple: 500 }, login: { claimed: 40 }, quests: { claimed: ['x', 'd_afk'] } });
+  assert.deepEqual([bad.gold, bad.gear.bag, bad.gear.equipped, bad.gear.levels.weapon], [0, { 'oak_bow:blue': 2 }, {}, 30]);
+  assert.deepEqual([bad.pity.purple, bad.login.claimed, bad.quests.claimed], [9, 7, ['d_afk']]);
+  const again = storage.migrate(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual(again, old);
+});
+await test('tham số V2 (?gear, ?chest, ?afk, ?day7, ?quests, ?map) không ghi đè save', () => {
+  for (const p of ['gear', 'chest', 'afk', 'day7', 'quests', 'map']) {
+    const store = memory('{"crowns":7}');
+    assert.equal(storage.writeSave(fresh(), `?${p}=1`, store), false, p);
+    assert.equal(store.map.get(storage.SAVE_KEY), '{"crowns":7}');
+  }
 });
 
 await server.close();

@@ -62,7 +62,7 @@ export interface Cine {
   shot?: { az: number; el: number; dist: number; tx: number; ty: number; tz: number };
 }
 
-export const FLY_SECONDS = 1.2;
+export const FLY_SECONDS = 1.0;
 const FOV = 36;
 
 interface Pose {

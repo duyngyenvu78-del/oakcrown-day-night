@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 /** 3 cột với hai cột bên bằng nhau: tiêu đề luôn đúng tâm. */
-export function TopBar({ left, title, kicker, right }: { left: ReactNode; title: string; kicker: string; right: ReactNode }) {
+export function TopBar({ left, title, kicker, right }: { left: ReactNode; title: ReactNode; kicker: ReactNode; right: ReactNode }) {
   return (
     <header className="topbar">
       <div className="topbar__side">{left}</div>

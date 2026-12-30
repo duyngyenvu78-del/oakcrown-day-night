@@ -216,7 +216,44 @@ const overhaul = async (w, h, lang) => {
   await advance(7, { hero: [0.6, -6.5] });
   await shot(n('night'));
 };
+/** Oakcrown V2: bìa, sảnh, 6 hộp thoại (mở thẳng bằng tham số chỉ đọc) */
+const v2 = async (w, h, lang) => {
+  const n = (x) => `v2-${w}-${lang}-${x}`;
+  await resize(w, h);
+  await seed(null);
+  await open(`?lang=${lang}`);
+  await shot(n('entry'));
+  await open(`?lang=${lang}&chapter=1`);
+  await shot(n('lobby'));
+  await open(`?lang=${lang}&gear=1`);
+  await shot(n('gear'));
+  await click('fuse-all');
+  await click('item-autumn_cloak:blue');
+  await click('equip');
+  await shot(n('gear-fused'));
+  await open(`?lang=${lang}&chest=1`);
+  await shot(n('chest'));
+  await click('open-silver-10');
+  await waitFor(`document.querySelector('.reveal__items')`, 20000);
+  await sleep(1200);
+  await shot(n('chest-10'));
+  for (const id of ['afk', 'day7', 'quests', 'map']) {
+    await open(`?lang=${lang}&${id}=1`);
+    await shot(n(id));
+    if (id !== 'quests') await fits(n(id));
+  }
+};
+
 const scenarios = {
+  ...Object.fromEntries(SIZES.map(([w, h]) => [`v2-${w}`, () => v2(w, h, 'vi')])),
+  async 'v2-i18n'() {
+    for (const l of ['de', 'ja', 'th']) await v2(667, 375, l);
+  },
+  async 'v2-rotate'() {
+    await resize(390, 844);
+    await open('?lang=vi', { rotate: true });
+    await shot('v2-rotate');
+  },
   ...Object.fromEntries(SIZES.map(([w, h]) => [`p55-${w}`, () => overhaul(w, h, 'vi')])),
   async 'p55-i18n'() {
     for (const l of ['de', 'ja', 'th']) await overhaul(667, 375, l);
