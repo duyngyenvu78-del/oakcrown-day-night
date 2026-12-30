@@ -56,7 +56,7 @@ const tapPlot = async (i) => {
 const audit = async (name) => {
   const found = await chrome.evaluate(`(()=>{
     const out=[]; const W=innerWidth,H=innerHeight;
-    const scrolls=(el)=>el.closest('.modal__body,.sheet__body,.picker');
+    const scrolls=(el)=>el.closest('.modal__body,.sheet__body');
     const root=document.querySelector('.modal')??document.querySelector('#root');
     for(const el of root.querySelectorAll('button')){
       const r=el.getBoundingClientRect(); if(!r.width) continue;
@@ -65,15 +65,15 @@ const audit = async (name) => {
       if(!scrolls(el)&&(r.left<-1||r.top<-1||r.right>W+1||r.bottom>H+1)) out.push('tràn màn '+label);
       if(el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+2) out.push('cắt chữ '+label);
     }
-    for(const el of root.querySelectorAll('.topbar__title,.logo,.entry__bottom,.picker,.timebar,.toast,.daybar__res,.daybar__tools,.actionbar,.nightbar')){
+    for(const el of root.querySelectorAll('.topbar__title,.logo,.entry__panel,.stagecard,.stagemap__foot,.timebar,.toast,.daybar__res,.daybar__tools,.actionbar,.nightbar')){
       if(el.scrollWidth>el.clientWidth+1) out.push('tràn ngang '+el.className);
-      if(!el.classList.contains('picker')&&el.scrollHeight>el.clientHeight+3) out.push('tràn dọc '+el.className);
+      if(!el.classList.contains('logo')&&el.scrollHeight>el.clientHeight+3) out.push('tràn dọc '+el.className);
     }
     const boxes=[...document.querySelectorAll('.skill,[data-qa="pause"],.rage')].map(e=>[e.dataset.qa||'rage',e.getBoundingClientRect()]);
     for(let i=0;i<boxes.length;i++) for(let j=i+1;j<boxes.length;j++){const [a,r]=boxes[i],[b,q]=boxes[j];
       if(r.left<q.right-1&&q.left<r.right-1&&r.top<q.bottom-1&&q.top<r.bottom-1) out.push('chồng nút '+a+'/'+b);}
     if(W>H&&H<=500&&!document.querySelector('.modal')) for(const el of document.querySelectorAll('.topbar,.daybar')){
-      const h=el.getBoundingClientRect().height; if(h>48.5) out.push('TopBar cao '+Math.round(h));}
+      const h=el.getBoundingClientRect().height; if(h>(el.closest('.lobby')?44.5:48.5)) out.push('TopBar cao '+Math.round(h));}
     const t=document.querySelector('.topbar__title');
     if(t){const r=t.getBoundingClientRect(); if(Math.abs(r.x+r.width/2-W/2)>2) out.push('TopBar lệch tâm');}
     const min=W>=700&&H>=700?52:48;
@@ -88,8 +88,13 @@ const audit = async (name) => {
     for(const el of document.querySelectorAll('.nightpop .modal__body')) if(el.scrollHeight>el.clientHeight+2) out.push('popup phải cuộn');
     const s=document.querySelector('.stage-area')?.getBoundingClientRect();
     if(s&&s.height<90) out.push('vùng cảnh quá thấp '+Math.round(s.height));
-    const pk=document.querySelector('.picker');
-    if(pk&&pk.scrollHeight>pk.clientHeight+2) out.push('panel phải cuộn '+pk.scrollHeight+'>'+pk.clientHeight);
+    const mb=document.querySelector('.stagemap .modal__body');
+    if(mb&&H>=375&&mb.scrollHeight>mb.clientHeight+2) out.push('bản đồ phải cuộn '+mb.scrollHeight+'>'+mb.clientHeight);
+    // Sảnh: phần giao diện đè lên cảnh 3D không quá 22% màn hình
+    if(document.querySelector('.lobby')&&!document.querySelector('.modal')&&W>H){
+      let used=0; for(const el of document.querySelectorAll('.lobby .chip,.lobby .topbar__title,.lobby button')){const r=el.getBoundingClientRect(); used+=r.width*r.height;}
+      if(used/(W*H)>0.22) out.push('UI sảnh chiếm '+Math.round(used/(W*H)*100)+'%');
+      else console.log('UI sảnh', W+'x'+H, Math.round(used/(W*H)*100)+'%');}
     return out;})()`);
   for (const f of found) problems.push(`${name}: ${f}`);
 };
@@ -160,6 +165,12 @@ const tour = async (w, h, lang = 'vi') => {
   await seed(fullSave);
   await open(`?lang=${lang}&chapter=5`);
   await shot(n('lobby'));
+  await click('stage-card');
+  await shot(n('map'));
+  await click('close');
+  await click('oak');
+  await shot(n('oak'));
+  await click('close');
   await click('hero');
   await shot(n('hero'));
   await click('close');
@@ -202,7 +213,73 @@ const fits = async (name) => {
   const over = await chrome.evaluate(`(()=>{const b=document.querySelector('.modal__body');return b.scrollHeight-b.clientHeight})()`);
   if (over > 2) problems.push(`${name}: hộp thoại phải cuộn ${over}px`);
 };
+/** bìa → giới thiệu → sảnh (người mới), rồi sảnh đã có tiến trình, bản đồ, ngày, đêm */
+const overhaul = async (w, h, lang) => {
+  const n = (x) => `p55-${w}-${lang}-${x}`;
+  await resize(w, h);
+  // người mới thật (URL không có ?lang để save được ghi): ngôn ngữ đặt sẵn trong save
+  await seed({ version: 3, languageMode: 'manual', manualLocale: lang, settings: { sound: false } });
+  await open('');
+  await shot(n('entry'));
+  await click('enter');
+  await waitFor(`document.querySelector('[data-qa="story-skip"]')`, 30000);
+  await shot(n('intro'));
+  for (let i = 0; i < 3; i++) await click('story-next');
+  await waitFor(`document.querySelector('.lobby')`, 10000);
+  await settle();
+  await shot(n('lobby-new'));
+  await click('stage-card');
+  await shot(n('map-new'));
+  await open('');
+  await click('enter');
+  if (await chrome.evaluate(`!!document.querySelector('[data-qa="story"]')`)) throw new Error('lần hai vẫn chiếu giới thiệu');
+  await open(`?lang=${lang}`);
+  await click('watch-intro');
+  await waitFor(`document.querySelector('[data-qa="story-skip"]')`, 30000);
+  await click('story-skip');
+  await waitFor(`document.querySelector('.lobby')`, 10000);
+  await seed(fullSave);
+  await open(`?lang=${lang}&chapter=1`);
+  await shot(n('lobby'));
+  await click('stage-card');
+  await click('chapter-5');
+  await shot(n('map'));
+  await seed(null);
+  await open(`?day=1&qa=1&lang=${lang}`);
+  await click('story-skip');
+  await chrome.evaluate('window.oakcrownQA.give(500, 500)');
+  await shot(n('day'));
+  await tapPlot(1);
+  await shot(n('build'));
+  await click('build');
+  await openNight('night=1&level=5&night=2', lang);
+  await advance(7, { hero: [0.6, -6.5] });
+  await shot(n('night'));
+};
 const scenarios = {
+  ...Object.fromEntries(SIZES.map(([w, h]) => [`p55-${w}`, () => overhaul(w, h, 'vi')])),
+  async 'p55-i18n'() {
+    for (const l of ['de', 'ja', 'th']) await overhaul(667, 375, l);
+  },
+  async 'p55-capture'() {
+    await resize(390, 844);
+    await chrome.send('Page.navigate', { url: `${base}?capture=1&scene=dusk&lang=vi` });
+    await sleep(3500);
+    await shot('p55-capture-dusk');
+    await sleep(5000);
+    await shot('p55-capture-night');
+  },
+  async 'p55-biomes'() {
+    await resize(844, 390);
+    await seed(fullSave);
+    for (const c of [2, 3, 4, 5, 6]) {
+      await open(`?lang=vi&chapter=${c}`);
+      await shot(`p55-biome-${c}`);
+    }
+    await open('?lang=vi&chapter=1&tod=0.82');
+    await shot('p55-lobby-night');
+    await seed(null);
+  },
   async 'land-667'() {
     await tour(667, 375);
   },
@@ -263,6 +340,9 @@ const scenarios = {
         await click('close');
       }
       await open(`?lang=${l}&chapter=2`);
+      await click('stage-card');
+      await shot(`667-${l}-map`);
+      await click('close');
       await click('settings');
       await shot(`667-${l}-settings`);
       await click('close');
@@ -393,7 +473,8 @@ const scenarios = {
         await shot(`${mode}-play-${w}x${h}`);
       }
       await open('?lang=vi&chapter=2');
-      await shot(`picker-${w}x${h}`);
+      await click('stage-card');
+      await shot(`map-${w}x${h}`);
     }
     await seed(null);
   },
@@ -431,11 +512,14 @@ const scenarios = {
     await open('?lang=vi');
     await shot('390-entry-night');
     await click('enter');
-    await shot('390-lobby-night');
-    await click('cycle');
-    await shot('390-lobby-ch1');
+    await waitFor(`document.querySelector('[data-qa="story-skip"]')`, 20000);
+    await shot('390-intro');
+    await click('story-skip');
+    await shot('390-lobby');
     for (const c of [2, 3, 5, 6]) {
+      await click('stage-card');
       await click(`chapter-${c}`);
+      await click('close');
       await shot(`390-lobby-ch${c}`);
     }
     await click('codex');
@@ -741,7 +825,7 @@ const scenarios = {
     for (const [query, lang] of [['country=JP', 'ja'], ['lang=de', 'de'], ['country=TH', 'th']]) {
       for (const [w, h] of [[667, 375], [844, 390]]) {
         await resize(w, h);
-        await seed({ unlockedLevel: 16 });
+        await seed({ unlockedLevel: 16, seenStoryIds: ['c1_in'] });
         await open(`?${query}`);
         await waitFor(`document.documentElement.lang === '${lang}'`, 20000);
         const chunks = await chrome.evaluate(`performance.getEntriesByType('resource').map(e=>e.name.split('/').pop()).filter(n=>/^(ja|ko|zh-CN|zh-TW|th|id|fr|de|es|pt)-/.test(n)).join()`);

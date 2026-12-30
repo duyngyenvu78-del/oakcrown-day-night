@@ -18,8 +18,8 @@ export interface UiMessages {
   close: string; back: string; sound: string; haptics: string; reducedMotion: string; on: string; off: string;
   language: string; languageAuto: string; languageAutoHint: string; localeSwitched: string; undo: string;
   guide: string; settings: string; crowns: string; seeds: string; chapter: string; chapterShort: string; level: string;
-  enterLevel: string; codex: string; heroes: string; day: string; dusk: string; night: string; dawn: string; timeOfDay: string;
-  dragHint: string; locked: string; codexShards: string; codexPrologue: string; codexBosses: string; boss: string;
+  codex: string; heroes: string; day: string; dusk: string; night: string; dawn: string; timeOfDay: string;
+  selectStage: string; playStage: string; watchIntro: string; locked: string; codexShards: string; codexPrologue: string; codexBosses: string; boss: string;
   heroChoose: string; heroChosen: string; weapon: string; rage: string; synergyTitle: string;
   statHp: string; statAttack: string; statSpeed: string;
   cavesCount: string; nights: string; plot: string; innerRing: string; outerRing: string; tapPlot: string; buildCost: string;

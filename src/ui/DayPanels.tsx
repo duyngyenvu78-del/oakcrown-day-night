@@ -3,6 +3,7 @@ import { DIRS, type Warning } from '../game/daySim';
 import type { CaveDir } from '../game/types';
 import type { DayController } from '../screens/useDayController';
 import { useI18n } from '../i18n';
+import { Glyph, Icon } from './Icons';
 import { SheetHead } from './sheetParts';
 
 export function RadarPanel({ day }: { day: DayController }) {
@@ -21,9 +22,24 @@ export function RadarPanel({ day }: { day: DayController }) {
             <button key={dir} className={`btn dirRow${open ? ' dirRow--alert' : ''}`} disabled={!open} onClick={() => day.lookAt(dir)} data-qa={`dir-${dir}`}>
               <b>{m.day[dir]}</b>
               <span>
-                {open
-                  ? [...groups.map((g) => `${ENEMIES[g.enemy].icon} ${m.enemies[g.enemy]} ×${g.count}`), ...(boss ? [`👑 ${bossName(m, wave.boss!.id)}`] : [])].join('  ·  ')
-                  : m.day.safe}
+                {open ? (
+                  <>
+                    {groups.map((g, i) => (
+                      <span key={g.enemy} className="dirRow__foe">
+                        {i > 0 && '  ·  '}
+                        <Glyph emoji={ENEMIES[g.enemy].icon} /> {m.enemies[g.enemy]} ×{g.count}
+                      </span>
+                    ))}
+                    {boss && (
+                      <span className="dirRow__foe">
+                        {groups.length > 0 && '  ·  '}
+                        <Icon name="crown" /> {bossName(m, wave.boss!.id)}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  m.day.safe
+                )}
               </span>
             </button>
           );
@@ -97,7 +113,7 @@ function DefenseReport({ day }: { day: DayController }) {
       <ul className="warnings">
         {shown.map((w, i) => (
           <li key={i} className={w.kind === 'ready' ? 'ok' : ''}>
-            {w.kind === 'ready' ? '✅' : '⚠️'} {warningText(w, m)}
+            <Icon name={w.kind === 'ready' ? 'check' : 'warn'} /> {warningText(w, m)}
           </li>
         ))}
       </ul>

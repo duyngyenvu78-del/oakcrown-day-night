@@ -4,6 +4,7 @@ import { BIOME_IDS, chapterByNumber } from '../game/catalog';
 import { bossNightEvery, dailyChallenge, DAILY_REWARD, dateKey, msToTomorrow, weekRule } from '../game/modes';
 import type { SaveData } from '../game/types';
 import { format, useI18n } from '../i18n';
+import { Icon } from './Icons';
 import { Modal } from './Modal';
 
 interface Props {
@@ -33,7 +34,7 @@ export function ModeModal({ mode, save, chapter, onStart, onClose }: Props) {
   if (mode === 'endless') {
     const rule = weekRule(now);
     return (
-      <Modal title={`♾️ ${ui.endless}`} onClose={onClose}>
+      <Modal title={ui.endless} icon="infinity" onClose={onClose}>
         <p>{ui.endlessDesc}</p>
         <div className="mode__chapters">
           {BIOME_IDS.map((biome, i) => (
@@ -46,9 +47,9 @@ export function ModeModal({ mode, save, chapter, onStart, onClose }: Props) {
           <small>{ui.weekRule}</small>
           <h4>{m.season.rules[rule][0]}</h4>
           <p>{m.season.rules[rule][1]}</p>
-          <p>👑 {m.chapters[BIOME_IDS[pick - 1]!][2]} · {format(ui.nightN, { n: bossNightEvery(rule) })}</p>
+          <p><Icon name="crown" /> {m.chapters[BIOME_IDS[pick - 1]!][2]} · {format(ui.nightN, { n: bossNightEvery(rule) })}</p>
         </section>
-        <p className="mode__line">🏆 {format(ui.best, { n: save.bestEndlessNight })}</p>
+        <p className="mode__line"><Icon name="crown" /> {format(ui.best, { n: save.bestEndlessNight })}</p>
         <button className="btn btn--primary mode__start" onClick={() => onStart(pick)} data-qa="mode-start">{ui.start}</button>
       </Modal>
     );
@@ -57,11 +58,11 @@ export function ModeModal({ mode, save, chapter, onStart, onClose }: Props) {
   const challenge = dailyChallenge(key);
   const boss = m.chapters[chapterByNumber(challenge.chapter).biome];
   return (
-    <Modal title={`🌕 ${ui.daily}`} onClose={onClose}>
+    <Modal title={ui.daily} icon="bloodmoon" onClose={onClose}>
       <p>{ui.dailyDesc}</p>
       <section className="card">
         <small>{key} · {boss[0]}</small>
-        <h4>👑 {boss[2]}</h4>
+        <h4><Icon name="crown" /> {boss[2]}</h4>
         <p>{boss[3]}</p>
       </section>
       <section className="card">
@@ -72,9 +73,9 @@ export function ModeModal({ mode, save, chapter, onStart, onClose }: Props) {
           ))}
         </ul>
       </section>
-      <p className="mode__line">{save.lastDailyClaimDate === key ? `✅ ${ui.claimed}` : format(ui.reward, { c: DAILY_REWARD.crowns, s: DAILY_REWARD.seeds })}</p>
-      <p className="mode__line">⏳ {format(ui.nextIn, { t: clock(msToTomorrow(now)) })}</p>
-      {save.dailyBestScore > 0 && <p className="mode__line">🏆 {format(ui.score, { n: save.dailyBestScore })}</p>}
+      <p className="mode__line">{save.lastDailyClaimDate === key ? <><Icon name="check" /> {ui.claimed}</> : format(ui.reward, { c: DAILY_REWARD.crowns, s: DAILY_REWARD.seeds })}</p>
+      <p className="mode__line"><Icon name="clock" /> {format(ui.nextIn, { t: clock(msToTomorrow(now)) })}</p>
+      {save.dailyBestScore > 0 && <p className="mode__line"><Icon name="star" /> {format(ui.score, { n: save.dailyBestScore })}</p>}
       <button className="btn btn--primary mode__start" onClick={() => onStart(challenge.chapter)} data-qa="mode-start">{ui.start}</button>
     </Modal>
   );

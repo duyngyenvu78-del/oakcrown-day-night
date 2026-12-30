@@ -101,6 +101,21 @@ Cân bằng nằm ở `ENEMY_STATS`, `BOSS_STATS`, `levels.ts`, `heroes.ts`, `BU
 - Hook QA đổi từ `?capture=1` sang **`?qa=1`** (`window.oakcrownQA`). URL chỉ đọc thêm: `oak, qa, scene, clean`.
 - Cân bằng: máu Dạ Thực 3300 → 3000. Màn 30, Xích Vĩ: không nâng 2/5 seed, Đại Thụ Lv.1 4/5, Lv.2 5/5.
 
+## Prompt 5.5 — Đại tu mỹ thuật và UI (đã xong)
+| File | Vai trò |
+|---|---|
+| `scene/foliage.ts` | Tán low-poly vát cạnh (`facetClump`, `facetCone`), màu theo mặt. Vật liệu dùng nó phải bật `vertexColors` |
+| `scene/textures.ts` | Đá phiến Voronoi cho sân (512², lặp liền mạch), đất lối mòn |
+| `scene/keyart.ts` | Bìa: 4 tướng và hoa. `world.setStaging(true)` khi `view === 'entry'` (ẩn bãi đất, cửa hang, quái) |
+| `ui/Icons.tsx` | Bộ icon SVG 24×24 (path). `Glyph` đổi emoji trong dữ liệu game sang icon; `drawIcon` cho canvas 3D |
+| `ui/Crest.tsx`, `screens/EntryGate.tsx` | Huy hiệu và bìa; lớp `entry__sky` chia Ngày ↔ Đêm |
+| `ui/StageMapModal.tsx` | 6 chương, đường mòn 5 màn, 2 chế độ dài. Sảnh chỉ còn thẻ `stage-card` mở bản đồ |
+
+- Giới thiệu: bấm Vào Vương Quốc khi `seenStoryIds` chưa có `c1_in` → bay 1,2 s vào cổng (`fly`) → truyện `c1_in` → Sảnh. `watch-intro` xem lại.
+- Sảnh mặc định `PHASE_T.morning` (0.24).
+- Đèn của bìa và đèn trăng luôn nằm trong cảnh, chỉ đổi `intensity`.
+- Chữ/biểu tượng mới dùng `Icon`, không dùng emoji.
+
 ## Prompt 6 — QA cuối & đóng gói (chưa làm)
 - [ ] QA toàn luồng 30 màn trên máy thật (Android Chrome, iOS Safari); đo FPS và nghe âm nền, rung.
 - [ ] `public/privacy.html`: rà nội dung, đặt URL công khai.
@@ -108,5 +123,3 @@ Cân bằng nằm ở `ENEMY_STATS`, `BOSS_STATS`, `levels.ts`, `heroes.ts`, `BU
 - [ ] Capacitor: Android `.aab` (`sensorLandscape`), iOS Xcode (chỉ `LandscapeLeft/Right`), nút Back Android, splash, icon.
 - [ ] Gắn `@capacitor/haptics` qua `setHapticsDriver`; `@capacitor/device` là `nativeLanguage()` tự dùng.
 - [ ] `base: './'` đã đúng; đặt `VITE_GEO_API_URL` nếu muốn Geo-IP trong app. `monetization/hooks.ts` là no-op cho v1.1.
-
-**Để sau khi xong hết prompt:** đại tu thẩm mỹ tổng thể và UI Sảnh (chưa làm ở Prompt 5).

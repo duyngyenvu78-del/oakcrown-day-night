@@ -1,11 +1,12 @@
 import { CHAPTERS, levelOrdinal } from '../game/catalog';
 import type { BuildingId, LevelDef, WeatherId } from '../game/types';
 import { useI18n } from '../i18n';
+import { Icon, type IconName } from '../ui/Icons';
 import { PhaseButtons } from '../ui/PhaseButtons';
 import { PlotBlueprintSheet } from '../ui/PlotBlueprintSheet';
 import { TopBar } from '../ui/TopBar';
 
-const WEATHER_ICON: Record<WeatherId, string> = { fireflies: '✨', petals: '🌸', leaves: '🍁', mist: '🌫️', snow: '❄️', eclipse: '🌘' };
+const WEATHER_ICON: Record<WeatherId, IconName> = { fireflies: 'spark', petals: 'petal', leaves: 'leaf', mist: 'mist', snow: 'snow', eclipse: 'eclipse' };
 
 interface Props {
   focusRef: (el: HTMLElement | null) => void;
@@ -26,10 +27,10 @@ export function StagePreviewOverlay({ focusRef, level, tod, onTod, plot, buildin
   return (
     <div className={`stage${plot !== null ? ' stage--sheet' : ''}`}>
       <TopBar
-        left={<button className="btn btn--icon" onClick={onBack} aria-label={t('back')} data-qa="back">←</button>}
+        left={<button className="btn btn--icon" onClick={onBack} aria-label={t('back')} data-qa="back"><Icon name="back" /></button>}
         kicker={`${t('level', { n: levelOrdinal(level) })} · ${t('cavesCount', { n: level.caves.length })}`}
         title={text[4 + level.index - 1]!}
-        right={<span className="chip chip--weather" title={text[1]} aria-label={text[1]} role="img">{WEATHER_ICON[chapter.weather]}</span>}
+        right={<span className="chip chip--weather" title={text[1]} aria-label={text[1]} role="img"><Icon name={WEATHER_ICON[chapter.weather]} /></span>}
       />
       <div className="stage-area stage__view" ref={focusRef}>
         {plot === null && <p className="hint">{t('tapPlot')}</p>}

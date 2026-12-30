@@ -5,7 +5,8 @@ import { useI18n } from '../i18n';
 import { StoryArt } from './StoryArt';
 
 /** Truyện tranh ngắn: mỗi khung một tranh và một câu. */
-export function StorySlideModal({ ids, onDone }: { ids: readonly StoryId[]; onDone: () => void }) {
+/** intro: màn giới thiệu từ bìa, nút Bỏ qua nằm ở góc màn hình */
+export function StorySlideModal({ ids, intro, onDone }: { ids: readonly StoryId[]; intro?: boolean; onDone: () => void }) {
   const { m } = useI18n();
   const [index, setIndex] = useState(0);
   const frames = ids.flatMap((id) => {
@@ -21,11 +22,11 @@ export function StorySlideModal({ ids, onDone }: { ids: readonly StoryId[]; onDo
   const frame = frames[Math.min(index, frames.length - 1)]!;
   const last = index >= frames.length - 1;
   return (
-    <div className="modal modal--story">
+    <div className={`modal modal--story${intro ? ' modal--intro' : ''}`}>
+      <button className="btn story__skip" onClick={onDone} data-qa="story-skip">{m.day.skip}</button>
       <div className="modal__panel story" role="dialog" aria-modal="true" aria-label={frame.title} data-qa="story">
         <div className="story__frame">
           <StoryArt key={frame.art} art={frame.art} />
-          <button className="btn story__skip" onClick={onDone} data-qa="story-skip">{m.day.skip}</button>
         </div>
         <div className="modal__body">
           <small className="story__kicker">{frame.kicker}</small>

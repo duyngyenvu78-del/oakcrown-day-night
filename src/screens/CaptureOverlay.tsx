@@ -14,6 +14,7 @@ import { I18nProvider } from '../i18n';
 import type { DayVisual } from '../scene/dayLayer';
 import { OakcrownScene } from '../scene/OakcrownScene';
 import { loadSave } from '../storage';
+import { Icon } from '../ui/Icons';
 import { NightRunner } from './nightRunner';
 
 type Kind = 'dusk' | 'night' | 'sunrise';
@@ -218,7 +219,7 @@ export function CaptureOverlay() {
             onLayout={() => {}}
             onPlot={() => {}}
           />
-          {!params.clean && <div className="capture__badge">🌳 Oakcrown</div>}
+          {!params.clean && <div className="capture__badge"><Icon name="oak" /> Oakcrown</div>}
           {/* chớp tối ngắn ở chỗ nối vòng lặp */}
           <div className="capture__cut" data-on={clock.t > total - 0.35 || clock.t < 0.15} />
         </div>

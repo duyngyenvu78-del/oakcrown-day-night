@@ -16,7 +16,8 @@ export interface Environment {
   /** mức đồ họa: độ phân giải bóng và tỉ lệ hạt */
   setQuality(shadowSize: number, particles: number): void;
   /** wind: gió tạt ngang (đợt gió thu); haze: sương đặc kéo gần camera (0..1) */
-  update(a: Atmosphere, time: number, dt: number, cameraDistance: number, motion: boolean, wind?: number, haze?: number): number;
+  /** moon: đèn trăng xanh chiếu từ phải (bìa chia đôi Ngày ↔ Đêm) */
+  update(a: Atmosphere, time: number, dt: number, cameraDistance: number, motion: boolean, wind?: number, haze?: number, moon?: number): number;
 }
 
 export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number): Environment {
@@ -48,7 +49,10 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 3;
-  scene.add(hemi, sun);
+  // luôn có trong cảnh, chỉ đổi cường độ: tránh biên dịch lại shader
+  const moonLight = new DirectionalLight('#5f7dff', 0);
+  moonLight.position.set(40, 22, -6);
+  scene.add(hemi, sun, moonLight);
 
   const orb = glowSprite(tex.glow, '#ffffff', 34, 1);
   orb.material.fog = false;
@@ -130,7 +134,8 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
       partMat.needsUpdate = true;
       rain.visible = b.weather === 'petals';
     },
-    update(a, time, dt, distance, motion, wind = 0, haze = 0) {
+    update(a, time, dt, distance, motion, wind = 0, haze = 0, moon = 0) {
+      moonLight.intensity = moon * 2.6;
       const f = Math.min(1, dt * 6);
       tint.lerp(tintTarget, f);
       tintAmount += (tintAmountTarget - tintAmount) * f;
@@ -162,7 +167,7 @@ export function buildEnvironment(scene: Scene, tex: Textures, shadowSize: number
         const n = Math.min(MAX_PARTICLES, p.count);
         const glowy = biome.weather === 'fireflies';
         const height = glowy ? 4 : biome.weather === 'mist' ? 5 : 15;
-        partMat.opacity = p.dayOpacity + (1 - p.dayOpacity) * a.night;
+        partMat.opacity = p.dayOpacity + (1 - p.dayOpacity) * Math.max(a.night, moon);
         if (biome.weather === 'mist') partMat.opacity *= 0.3;
         gustDrift += dt * wind * 9;
         for (let i = 0; i < n; i++) {

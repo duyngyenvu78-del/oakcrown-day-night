@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, Box3, BufferGeometry, Color, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, Sprite, SpriteMaterial, type Material, type Texture,
+  AdditiveBlending, Box3, BufferGeometry, Color, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, Sprite, SpriteMaterial, type Material, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Biome } from './biomes';
@@ -32,6 +32,11 @@ export class Tinter {
       if (instant) it.color.copy(it.target);
     }
   }
+  standard(pick: (b: Biome) => string, extra: ConstructorParameters<typeof MeshStandardMaterial>[0] = {}): MeshStandardMaterial {
+    const m = new MeshStandardMaterial(extra);
+    this.add(m.color, pick);
+    return m;
+  }
   update(dt: number): void {
     const f = Math.min(1, dt * 7);
     for (const it of this.items) it.color.lerp(it.target, f);
@@ -43,6 +48,16 @@ export function mesh(geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0, sh
   m.position.set(x, y, z);
   m.castShadow = shadow;
   m.receiveShadow = shadow;
+  return m;
+}
+
+/** bóng tiếp xúc mềm sát đất (AO decal) */
+export function aoDecal(map: Texture, rx: number, rz: number, opacity = 0.8): Mesh {
+  const m = new Mesh(
+    new PlaneGeometry(rx * 2, rz * 2).rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ map, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  );
+  m.renderOrder = 1;
   return m;
 }
 

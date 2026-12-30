@@ -7,6 +7,8 @@ import type { HarvestEvent, Placed, SynergyLink } from '../game/daySim';
 import { RANGE } from '../game/layout';
 import type { BuildingId, CaveDir } from '../game/types';
 import { createBuildingModel, type BuildingModel } from './buildings';
+import { aoDecal } from './kit';
+import { drawIcon, iconFor, type IconName } from '../ui/Icons';
 import { glowSprite } from './kit';
 import { CAVE_DIRS, CAVE_DISTANCE, CAVE_VECTORS, COURT_TOP, PLOT_POSITIONS, type World } from './meshes';
 import type { Textures } from './textures';
@@ -46,12 +48,17 @@ function textSprite(draw: (g: CanvasRenderingContext2D) => void, w: number, h: n
   return new Sprite(new SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
 }
 
-const emojiSprite = (emoji: string) =>
+/** hạt thu hoạch bay lên: icon trên đĩa gỗ viền đồng để đọc được trên mọi nền */
+const tokenSprite = (name: IconName, color: string) =>
   textSprite((g) => {
-    g.font = '52px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(emoji, 32, 36);
+    g.fillStyle = '#3a2413';
+    g.strokeStyle = '#e8bd63';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.arc(32, 32, 28, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    drawIcon(g, name, 32, 32, 40, color);
   }, 64, 64);
 
 /** huy hiệu cảnh báo hình giọt chỉ xuống cửa hang */
@@ -69,11 +76,8 @@ const badge = (icons: string[]) =>
     g.lineTo(128, 124);
     g.lineTo(150, 100);
     g.fill();
-    g.font = '54px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
     const step = 224 / Math.max(3, icons.length);
-    icons.forEach((icon, i) => g.fillText(icon, 128 + (i - (icons.length - 1) / 2) * step, 57));
+    icons.forEach((icon, i) => drawIcon(g, iconFor(icon), 128 + (i - (icons.length - 1) / 2) * step, 55, 58, '#fff0cc'));
   }, 256, 128);
 
 function drop(sprite: Sprite) {
@@ -229,6 +233,15 @@ export function createDayLayer(world: World, tex: Textures) {
   const ruined = PLOT_POSITIONS.map(() => false);
   let fallen: readonly number[] = [];
 
+  // bóng tiếp xúc dưới công trình
+  const shades = PLOT_POSITIONS.map((_, i) => {
+    const shade = aoDecal(tex.shadow, 1.6, 1.6, 0.85);
+    shade.position.y = 0.014;
+    shade.visible = false;
+    world.plots[i]!.mount.add(shade);
+    return shade;
+  });
+
   const setSlot = (i: number, placed: Placed | null, animate: boolean) => {
     const slot = slots[i]!;
     const key = placed ? `${placed.id}/${placed.level}/${placed.branch ?? ''}` : '';
@@ -237,6 +250,7 @@ export function createDayLayer(world: World, tex: Textures) {
     slot.key = key;
     if (slot.model) dropTree(slot.model.group);
     slot.model = null;
+    shades[i]!.visible = !!placed;
     if (placed) {
       const model = createBuildingModel(placed.id, placed.level, placed.branch, tex.glow);
       model.group.rotation.y = yawFor(i, placed.id);
@@ -296,7 +310,7 @@ export function createDayLayer(world: World, tex: Textures) {
           if (e.plot < 0) return;
           const [x, z] = PLOT_POSITIONS[e.plot]!;
           for (let k = 0; k < 4; k++) {
-            const sprite = emojiSprite(e.resource === 'gold' ? '🍓' : '🪵');
+            const sprite = tokenSprite(e.resource === 'gold' ? 'berry' : 'wood', e.resource === 'gold' ? '#ff6b7d' : '#e8b06a');
             sprite.scale.setScalar(1.3);
             sprite.visible = false;
             root.add(sprite);

@@ -2,13 +2,15 @@
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, DoubleSide,
   Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry, PointLight, Quaternion, RingGeometry,
-  Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace, Sprite, TorusGeometry, Vector3, type BufferGeometry, type Material,
+  Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace, Sprite, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import { CAVE_DISTANCE, CAVE_VECTORS, COURT_RADIUS, COURT_TOP, PLOT_POSITIONS } from '../game/layout';
 import type { BuildingId, CaveDir } from '../game/types';
 import type { Biome } from './biomes';
 import type { OakUpgrades } from '../game/oakTree';
 import { createCastle, type Castle } from './castle';
+import { facetClump, facetCone } from './foliage';
+import { createKeyart } from './keyart';
 import { bake, basic, glowSprite, groundObjectAt, lambert, mesh, Tinter } from './kit';
 import { createBuildingModel } from './buildings';
 import type { HeroId, ShardId } from '../game/types';
@@ -50,6 +52,8 @@ export interface World {
   setOak(up: OakUpgrades): void;
   setDensity(k: number): void;
   faceFox(target: readonly [number, number] | null): void;
+  /** `entry_keyart`: sân khấu bìa (ẩn bãi đất, cửa hang, quái; 4 tướng đứng hàng đầu) */
+  setStaging(keyart: boolean): void;
   /** combat điều khiển Vua Cáo; releaseFox trả về trước cổng */
   driveFox(x: number, y: number, z: number, yaw: number, roll: number, pitch: number): void;
   releaseFox(): void;
@@ -128,10 +132,15 @@ export function buildWorld(tex: Textures): World {
   groundObjectAt(court, 0);
   root.add(court);
   const rimMat = tint.lambert((b) => b.rock);
-  const rim = mesh(new TorusGeometry(4.35, 0.12, 6, 48), rimMat);
-  rim.rotation.x = Math.PI / 2;
-  groundObjectAt(rim, COURT_TOP - 0.08);
-  root.add(rim);
+  const ringStones: Matrix4[] = [];
+  for (let i = 0; i < 46; i++) {
+    const deg = (i / 46) * 360 + rnd() * 4;
+    // chừa lối lên bậc thềm trước cổng
+    if (Math.abs(deg - 90) < 27) continue;
+    const [x, z] = polar(4.35 + (rnd() - 0.5) * 0.18, deg);
+    ringStones.push(compose(x, COURT_TOP, z, 0.8 + rnd() * 0.5, rnd() * 6, 0.45 + rnd() * 0.3));
+  }
+  root.add(instanced(new DodecahedronGeometry(0.22, 0), rimMat, ringStones));
 
   /* ---------- tường thành thấp, chừa 4 cổng ---------- */
   const blocks: Matrix4[] = [];
@@ -166,24 +175,57 @@ export function buildWorld(tex: Textures): World {
 
   /* ---------- 4 lối mòn ---------- */
   const pathMat = tint.lambert((b) => b.path, { map: tex.path });
+  const vergeMat = tint.lambert((b) => b.path, { map: tex.path, transparent: true, opacity: 0.55, depthWrite: false });
   const pebbles: Matrix4[] = [];
+  const verges: Matrix4[] = [];
+  const tufts: Matrix4[] = [];
+  /** ô texture giữ cỡ thật, không kéo giãn theo chiều dài dải đất */
+  const worldUv = (m: Mesh) => {
+    const p = m.geometry.attributes.position!;
+    const uv = m.geometry.attributes.uv!;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + m.position.x) / 3.4, (p.getZ(i) + m.position.z) / 3.4);
+    return m;
+  };
   for (const dir of CAVE_DIRS) {
     const [dx, dz] = CAVE_VECTORS[dir];
     const from = COURT_RADIUS * 0.9;
     const len = CAVE_DISTANCE - from;
-    const strip = mesh(new BoxGeometry(dx ? len : 2.7, 0.06, dz ? len : 2.7), pathMat, dx * (from + len / 2), 0, dz * (from + len / 2));
+    const strip = worldUv(mesh(new BoxGeometry(dx ? len : 2.7, 0.06, dz ? len : 2.7), pathMat, dx * (from + len / 2), 0, dz * (from + len / 2)));
     groundObjectAt(strip, 0);
-    const inner = mesh(new BoxGeometry(dx ? 7 : 2.1, 0.03, dz ? 7 : 2.1), pathMat, dx * 7, 0, dz * 7);
+    const inner = worldUv(mesh(new BoxGeometry(dx ? 7 : 2.1, 0.03, dz ? 7 : 2.1), pathMat, dx * 7, 0, dz * 7));
     groundObjectAt(inner, COURT_TOP);
     root.add(strip, inner);
     for (let d = from + 0.3; d < CAVE_DISTANCE - 1; d += 0.55) {
       for (const side of [-1.55, 1.55]) {
         const s = 0.7 + rnd() * 0.7;
         pebbles.push(compose(dx * d + (dz ? side : 0), 0, dz * d + (dx ? side : 0), s, rnd() * 6));
+        const soft = side * (0.86 + rnd() * 0.1);
+        verges.push(compose(dx * d + (dz ? soft : 0), 0.015 + rnd() * 0.004, dz * d + (dx ? soft : 0), 0.32 + rnd() * 0.3, rnd() * 6, 1));
+        if (rnd() < 0.6) {
+          const out = side * (1.15 + rnd() * 0.3);
+          tufts.push(compose(dx * d + (dz ? out : 0), 0, dz * d + (dx ? out : 0), 0.7 + rnd() * 0.8, rnd() * 6));
+        }
+      }
+    }
+    // mép đất và cỏ len vào đoạn lối trong sân
+    for (let d = 4.6; d < 10.4; d += 0.6) {
+      for (const side of [-1.1, 1.1]) {
+        verges.push(compose(dx * d + (dz ? side : 0), COURT_TOP + 0.04 + rnd() * 0.004, dz * d + (dx ? side : 0), 0.2 + rnd() * 0.22, rnd() * 6, 1));
+        if (rnd() < 0.3) tufts.push(compose(dx * d + (dz ? side * 1.2 : 0), COURT_TOP, dz * d + (dx ? side * 1.2 : 0), 0.45 + rnd() * 0.35, rnd() * 6));
       }
     }
   }
   root.add(instanced(based(new DodecahedronGeometry(0.17, 0)), rimMat, pebbles));
+  root.add(instanced(new CircleGeometry(1, 7).rotateX(-Math.PI / 2), vergeMat, verges, undefined, false));
+  const blades = [[0, 0, 0], [0.11, 0.05, -0.5], [-0.1, 0.04, 0.5], [0.02, -0.11, 0.2]].map(([x, z, tilt]) => {
+    const m = new Mesh(new ConeGeometry(0.05, 0.34, 3).translate(0, 0.17, 0));
+    m.position.set(x!, 0, z!);
+    m.rotation.set(z! * 2, 0, tilt!);
+    return m;
+  });
+  const tuftGeo = bake(blades);
+  blades.forEach((b) => b.geometry.dispose());
+  root.add(instanced(tuftGeo, tint.lambert((b) => b.grassPatch, { flatShading: true }), tufts, undefined, false));
 
   /* ---------- 8 bãi đất ---------- */
   const soil = tint.lambert((b) => b.path, { map: tex.path });
@@ -267,6 +309,7 @@ export function buildWorld(tex: Textures): World {
   const flameMat = basic('#ffb038');
   const coreMat = basic('#fff0a8');
   const caveLights: PointLight[] = [];
+  const caves: Group[] = [];
   const flames: Mesh[] = [];
   const flameGlows: Sprite[] = [];
   const banners = new Map<CaveDir, { mat: MeshLambertMaterial; geo: PlaneGeometry; active: boolean }>();
@@ -355,6 +398,7 @@ export function buildWorld(tex: Textures): World {
     light.position.set(0, 2.6, 2);
     cave.add(light);
     caveLights.push(light);
+    caves.push(cave);
     root.add(cave);
   }
 
@@ -380,32 +424,37 @@ export function buildWorld(tex: Textures): World {
       root.add(instanced(bake(part.meshes), part.mat, matrices, part.tinted ? spots.map((s) => s.c) : undefined));
     }
   };
+  const leafy = { vertexColors: true, flatShading: true };
   const [pineTrunk, pineLow, pineTop] = prototype(() => [
     [at(new CylinderGeometry(0.2, 0.28, 0.9, 6), 0, 0.45, 0)],
-    [at(new ConeGeometry(1.25, 1.7, 8), 0, 1.55, 0), at(new ConeGeometry(1.0, 1.45, 8), 0, 2.35, 0)],
-    [at(new ConeGeometry(0.72, 1.3, 8), 0, 3.15, 0)],
+    [at(facetCone(1.25, 1.6, 1), 0, 1.5, 0), at(facetCone(1.0, 1.4, 2), 0, 2.3, 0)],
+    [at(facetCone(0.72, 1.3, 3), 0, 3.1, 0), at(facetCone(0.42, 0.8, 4, 7), 0, 3.7, 0)],
   ]) as [Mesh[], Mesh[], Mesh[]];
   addSpecies(scatter(520, 20.5, 125, 0.8), [
     { meshes: pineTrunk, mat: trunkMat, tinted: false },
-    { meshes: pineLow, mat: tint.lambert((b) => b.pine[1]), tinted: true },
-    { meshes: pineTop, mat: tint.lambert((b) => b.pine[0]), tinted: true },
+    { meshes: pineLow, mat: tint.lambert((b) => b.pine[1], leafy), tinted: true },
+    { meshes: pineTop, mat: tint.lambert((b) => b.pine[0], leafy), tinted: true },
   ], 0.5);
 
   const [oakTrunk, oakShade, oakSun] = prototype(() => [
     [at(new CylinderGeometry(0.22, 0.34, 1.6, 7), 0, 0.8, 0)],
-    [at(new IcosahedronGeometry(1.1, 1), 0, 2.2, 0), at(new IcosahedronGeometry(0.75, 1), -0.8, 1.85, 0.2)],
-    [at(new IcosahedronGeometry(0.82, 1), 0.45, 2.85, 0.25), at(new IcosahedronGeometry(0.62, 1), 0.85, 2.05, -0.3)],
+    [at(facetClump(1.1, 5), 0, 2.2, 0), at(facetClump(0.75, 6), -0.8, 1.85, 0.2), at(facetClump(0.55, 7), 0.2, 1.75, -0.75)],
+    [at(facetClump(0.82, 8), 0.45, 2.85, 0.25), at(facetClump(0.62, 9), 0.85, 2.05, -0.3), at(facetClump(0.5, 10), -0.45, 2.95, -0.1)],
   ]) as [Mesh[], Mesh[], Mesh[]];
   addSpecies(scatter(300, 20, 110, 0.8), [
     { meshes: oakTrunk, mat: trunkMat, tinted: false },
-    { meshes: oakShade, mat: tint.lambert((b) => b.broadleaf[1]), tinted: true },
-    { meshes: oakSun, mat: tint.lambert((b) => b.broadleaf[0]), tinted: true },
+    { meshes: oakShade, mat: tint.lambert((b) => b.broadleaf[1], leafy), tinted: true },
+    { meshes: oakSun, mat: tint.lambert((b) => b.broadleaf[0], leafy), tinted: true },
   ], 0.4);
 
+  // bóng tiếp xúc mềm dưới gốc cây và bụi gần sân
+  const shadeGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const shadeMat = basic('#ffffff', { map: tex.shadow, transparent: true, depthWrite: false, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  root.add(instanced(shadeGeo, shadeMat, scatter(170, 17, 34, 0.8, 1).map((p) => compose(p.x, p.y + 0.03, p.z, 2.4 * p.s, p.yaw, 1)), undefined, false));
   const [rocks] = prototype(() => [[at(new DodecahedronGeometry(0.55, 0), 0, 0.35, 0), at(new DodecahedronGeometry(0.32, 0), 0.55, 0.18, 0.2)]]) as [Mesh[]];
   addSpecies(scatter(150, 13, 60, 0.2), [{ meshes: rocks, mat: rockMat, tinted: true }]);
-  const [bushes] = prototype(() => [[at(new IcosahedronGeometry(0.55, 1), 0, 0.38, 0), at(new IcosahedronGeometry(0.4, 1), 0.45, 0.26, 0.1), at(new IcosahedronGeometry(0.36, 1), -0.42, 0.22, -0.1)]]) as [Mesh[]];
-  addSpecies(scatter(260, 13, 55, 0.2), [{ meshes: bushes, mat: tint.lambert((b) => b.bush), tinted: true }]);
+  const [bushes] = prototype(() => [[at(facetClump(0.55, 11), 0, 0.38, 0), at(facetClump(0.4, 12), 0.45, 0.26, 0.1), at(facetClump(0.36, 13), -0.42, 0.22, -0.1)]]) as [Mesh[]];
+  addSpecies(scatter(260, 13, 55, 0.2), [{ meshes: bushes, mat: tint.lambert((b) => b.bush, leafy), tinted: true }]);
   const [blooms] = prototype(() => [
     [[0, 0], [0.3, 0.2], [-0.25, 0.25], [0.1, -0.32], [-0.3, -0.15]].map(([x, z]) => at(new IcosahedronGeometry(0.09, 0), x!, 0.14, z!)),
   ]) as [Mesh[]];
@@ -442,6 +491,11 @@ export function buildWorld(tex: Textures): World {
   root.add(fox.group);
   let foxDriven = false;
 
+  /* ---------- sân khấu bìa ---------- */
+  const keyart = createKeyart(tex);
+  root.add(keyart.group, keyart.light);
+  let staged = false;
+
   const alarmed = (i: number) => !alerts || alerts.includes(CAVE_DIRS[i]!);
 
   return {
@@ -476,6 +530,7 @@ export function buildWorld(tex: Textures): World {
       fox.group.position.copy(old.position);
       fox.group.rotation.copy(old.rotation);
       fox.group.scale.copy(old.scale);
+      fox.group.visible = !staged;
       root.remove(old);
       old.traverse((o) => {
         const m = o as { geometry?: { dispose(): void }; material?: { dispose(): void } };
@@ -483,6 +538,15 @@ export function buildWorld(tex: Textures): World {
         m.material?.dispose();
       });
       root.add(fox.group);
+    },
+    setStaging(on) {
+      staged = on;
+      for (const p of plots) p.group.visible = !on;
+      // giữ đèn trong cảnh (không đổi số light), chỉ ẩn hình khối cửa hang
+      for (const cave of caves) for (const part of cave.children) if (!(part as PointLight).isPointLight) part.visible = !on;
+      fox.group.visible = !on;
+      keyart.group.visible = on;
+      keyart.light.intensity = on ? 22 : 0;
     },
     setShards(ids) {
       castle.setShards(ids);
@@ -538,6 +602,7 @@ export function buildWorld(tex: Textures): World {
     update(time, dt, torch, eyes, motion) {
       tint.update(dt);
       const t = motion ? time : 0;
+      if (staged) keyart.update(t);
       castle.update(t);
       fox.update(t);
       const turn = Math.atan2(Math.sin(foxYaw - fox.group.rotation.y), Math.cos(foxYaw - fox.group.rotation.y));
@@ -555,7 +620,7 @@ export function buildWorld(tex: Textures): World {
         f.scale.set(k, k * flicker(i), k);
       });
       flameGlows.forEach((g, i) => (g.material.opacity = 0.12 + torch * 0.6 * flicker(i)));
-      caveLights.forEach((l, i) => (l.intensity = torch * 26 * flicker(i * 3)));
+      caveLights.forEach((l, i) => (l.intensity = staged ? 0 : torch * 26 * flicker(i * 3)));
       castle.lights.forEach((l, i) => (l.intensity = 1 + torch * (i ? 9 : 12) * (0.94 + flicker(i + 9) * 0.06)));
       castle.glows.forEach((g, i) => (g.material.opacity = 0.14 + torch * 0.5 * flicker(i)));
       castle.crystal.emissiveIntensity = 1.1 + Math.sin(t * 2) * 0.35 + torch * 0.6;

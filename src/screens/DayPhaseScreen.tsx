@@ -3,6 +3,7 @@ import { BIOME_IDS, CHAPTERS, levelByOrdinal } from '../game/catalog';
 import { courageRate, DIRS } from '../game/daySim';
 import { format, useI18n } from '../i18n';
 import { RuneChips } from '../ui/RuneChips';
+import { Icon } from '../ui/Icons';
 import { AnimatedNumber } from '../ui/AnimatedNumber';
 import { BuildSheet } from '../ui/BuildSheet';
 import { RadarPanel, SynergyPanel } from '../ui/DayPanels';
@@ -24,7 +25,7 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
   const links = day.synergies!.links.length + (day.synergies!.alliance ? 1 : 0);
   const alerted = DIRS.filter((d) => wave.boss?.dir === d || wave.groups.some((g) => g.dir === d));
   const nextDir = alerted[((day.look ? alerted.indexOf(day.look.dir) : -1) + 1) % alerted.length];
-  const icon = building ? '☀️' : '🌅';
+  const icon = building ? 'sun' : 'sunset';
   const endless = battle.run?.mode === 'endless';
   const title = endless
     ? format(m.season.ui.nightN, { n: battle.nightNumber })
@@ -47,29 +48,29 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
   return (
     <div className={`day${sheet ? ' day--sheet' : ''}`}>
       <header className="daybar">
-        <button className="btn btn--icon daybar__back" onClick={onBack} aria-label={t('back')} data-qa="back">←</button>
+        <button className="btn btn--icon daybar__back" onClick={onBack} aria-label={t('back')} data-qa="back"><Icon name="back" /></button>
         <div className="topbar__title daybar__title">
-          <strong>{title} <span aria-hidden="true">{icon}</span></strong>
+          <strong>{title} <Icon name={icon} /></strong>
           <small>{subtitle}</small>
         </div>
-        <button className="btn btn--icon daybar__gear" onClick={() => onModal('settings')} aria-label={t('settings')} data-qa="settings">⚙️</button>
+        <button className="btn btn--icon daybar__gear" onClick={() => onModal('settings')} aria-label={t('settings')} data-qa="settings"><Icon name="gear" /></button>
         <div className="daybar__res">
-          <span key={gold.key} className={gold.className} aria-label={`${m.day.berries}: ${battle.gold}`} title={m.day.berries} data-qa="gold">🍓 <AnimatedNumber value={battle.gold} /></span>
-          <span key={wood.key + 1000} className={wood.className} aria-label={`${m.day.wood}: ${battle.wood}`} title={m.day.wood} data-qa="wood">🪵 <AnimatedNumber value={battle.wood} /></span>
+          <span key={gold.key} className={gold.className} aria-label={`${m.day.berries}: ${battle.gold}`} title={m.day.berries} data-qa="gold"><Icon name="berry" /><AnimatedNumber value={battle.gold} /></span>
+          <span key={wood.key + 1000} className={wood.className} aria-label={`${m.day.wood}: ${battle.wood}`} title={m.day.wood} data-qa="wood"><Icon name="wood" /><AnimatedNumber value={battle.wood} /></span>
         </div>
         <div className="daybar__tools">
           <button className={`btn synbadge${links ? ' synbadge--on' : ''}`} onClick={() => day.openPanel('synergy')} disabled={!building} aria-label={`${m.day.synergy}: ${links}`} data-qa="synergy">
-            🔗 {links}
+            <Icon name="link" /> {links}
           </button>
-          <button className="btn btn--icon" onClick={day.undo} disabled={!building || !battle.lastUndoAction} aria-label={t('undo')} data-qa="undo">↺</button>
+          <button className="btn btn--icon" onClick={day.undo} disabled={!building || !battle.lastUndoAction} aria-label={t('undo')} data-qa="undo"><Icon name="undo" /></button>
         </div>
       </header>
 
       <div className="stage-area day__view" ref={focusRef}>
         {battle.phase === 'dawn' && (
           <p className="banner">
-            🌄 {m.day.dawnHarvest}
-            {day.bonus > 0 && <small>{m.night.preserved.replace('{n}', `🍓 ${day.bonus}`)}</small>}
+            <Icon name="sunset" /> {m.day.dawnHarvest}
+            {day.bonus > 0 && <small>{m.night.preserved.split('{n}')[0]}<Icon name="berry" /> {day.bonus}{m.night.preserved.split('{n}')[1]}</small>}
           </p>
         )}
         {battle.phase === 'dusk' && <p className="hint">{t('skipHint')}</p>}
@@ -92,10 +93,10 @@ export function DayPhaseScreen({ focusRef, day, onBack, onModal }: Props) {
             aria-label={m.day.radar}
             data-qa="radar"
           >
-            📡<small>{alerted.length}</small>
+            <Icon name="radar" /><small>{alerted.length}</small>
           </button>
           <button className={`btn btn--primary actionbar__night${day.step === 3 ? ' pulse' : ''}`} onClick={day.callNight} data-qa="call-night">
-            <span>🌙 {m.day.callNight}</span>
+            <span><Icon name="moon" /> {m.day.callNight}</span>
             <em aria-label={m.day.courage}>{m.day.courage} +{Math.round(courageRate(battle) * 100)}%</em>
           </button>
         </div>

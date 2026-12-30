@@ -2,7 +2,8 @@ import { BUILDING_ICONS, BUILDINGS } from '../game/catalog';
 import { buildingDef, isInner, isUnlocked, plotStats, ringBuff } from '../game/daySim';
 import type { DayController } from '../screens/useDayController';
 import { useI18n } from '../i18n';
-import { SheetHead, STAT_LABEL } from './sheetParts';
+import { Glyph, Icon } from './Icons';
+import { Price, SheetHead, STAT_LABEL } from './sheetParts';
 
 export function BuildSheet({ day }: { day: DayController }) {
   const { t, m } = useI18n();
@@ -32,7 +33,7 @@ export function BuildSheet({ day }: { day: DayController }) {
                 onClick={() => day.setPick(b.id)}
                 data-qa={`pick-${b.id}`}
               >
-                <span aria-hidden="true">{open ? BUILDING_ICONS[b.id] : '🔒'}</span>
+                {open ? <Glyph emoji={BUILDING_ICONS[b.id]} /> : <Icon name="lock" />}
                 {!open && <small>{t('chapterShort', { n: b.unlockChapter })}</small>}
               </button>
             );
@@ -50,7 +51,7 @@ export function BuildSheet({ day }: { day: DayController }) {
       </div>
       <button className={`btn btn--primary sheet__go${poor ? ' is-poor' : ''}`} disabled={!unlocked} onClick={day.build} data-qa="build">
         {m.day.build}
-        <span className="price">🍓 {def.cost[0]}{def.wood[0] > 0 && <> · 🪵 {def.wood[0]}</>}</span>
+        <Price gold={def.cost[0]} wood={def.wood[0]} />
       </button>
     </section>
   );

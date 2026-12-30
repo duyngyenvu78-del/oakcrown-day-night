@@ -42,6 +42,8 @@ export interface SceneProps {
   oak: OakUpgrades;
   quality: QualityMode;
   showFps: boolean;
+  /** bìa: bay máy quay vào cổng Cây Sồi trước màn giới thiệu */
+  fly?: boolean;
   /** máy quay của chế độ ?capture=1 */
   cine?: Cine;
 }
@@ -60,8 +62,7 @@ export interface Cine {
   shot?: { az: number; el: number; dist: number; tx: number; ty: number; tz: number };
 }
 
-const INTRO_FROM = 0.58;
-const INTRO_SECONDS = 1.1;
+export const FLY_SECONDS = 1.2;
 const FOV = 36;
 
 interface Pose {
@@ -76,6 +77,11 @@ interface Pose {
 }
 
 const ring = (r: number, y: number, n = 12) => Array.from({ length: n }, (_, i) => new Vector3(Math.cos((i / n) * 6.283) * r, y, Math.sin((i / n) * 6.283) * r));
+// bìa: tán cây, cổng và liên minh tướng đứng hàng đầu
+const KEY_POINTS = [
+  new Vector3(0, 11.6, 0), new Vector3(-4.8, 9, 0), new Vector3(4.8, 9, 0),
+  new Vector3(-5.6, 0.3, 6), new Vector3(2.6, 0.3, 7), new Vector3(-2.4, 0.3, 11.4),
+];
 const TREE_POINTS = [...ring(5.3, 8.6), ...ring(5.3, 7), new Vector3(0, 12.4, 0), ...ring(6.6, 0.3)];
 const STAGE_POINTS = [
   ...ring(COURT_RADIUS, 0.3, 16),
@@ -118,9 +124,8 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
   const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const still = () => props.reducedMotion || prefersReduced.matches;
 
-  let introAt = props.view === 'entry' && !still() ? 0 : INTRO_SECONDS;
-  let tod = introAt < INTRO_SECONDS ? INTRO_FROM : props.tod;
-  let orbit = 0.25;
+  let tod = props.tod;
+  let flown = 0;
   let userAz = 0;
   let pose: Pose | null = null;
   let from: Pose | null = null;
@@ -198,9 +203,10 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
     let ty: number;
     let points = TREE_POINTS;
     if (props.view === 'entry') {
-      az = orbit;
-      el = 0.36;
-      ty = 5;
+      const key = fit(0.08 + (still() ? 0 : Math.sin(time * 0.16) * 0.035), 0.17, 4.5, KEY_POINTS, safe);
+      if (!flown) return key;
+      const gate: Pose = { az: 0, el: 0.09, dist: 7.4, tx: 0, ty: 2.5, tz: 2.6, ox: 0, oy: 0 };
+      return blend(key, gate, flown * flown * (3 - 2 * flown));
     } else if (props.view === 'lobby') {
       az = 0.3 + userAz;
       el = 0.38;
@@ -306,7 +312,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
     drifted += dt * (props.cine?.drift ?? 0);
     const motion = !still();
     time += dt;
-    if (props.view === 'entry' && motion) orbit += dt * 0.055;
+    flown = props.view === 'entry' && props.fly ? Math.min(1, flown + real / FLY_SECONDS) : props.view === 'entry' ? 0 : flown;
 
     const fight = props.view === 'night' ? props.night : null;
     let fxDt = 0;
@@ -322,15 +328,9 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
     // thắng đêm: rạng đông bừng lên trong slow-motion
     const todGoal = fight && fight.state.result === 'won' && !props.cine ? 1 : props.tod;
 
-    if (introAt < INTRO_SECONDS) {
-      introAt += real;
-      const f = Math.min(1, introAt / INTRO_SECONDS);
-      tod = INTRO_FROM + (props.tod - INTRO_FROM) * f * f * (3 - 2 * f);
-    } else {
-      // vòng ngày khép kín: từ rạng đông sang bình minh thì không tua ngược qua đêm
-      if (tod - todGoal > 0.6) tod = 0;
-      tod += (todGoal - tod) * (motion ? Math.min(1, real * (fight ? 2.5 : 6)) : 1);
-    }
+    // vòng ngày khép kín: từ rạng đông sang bình minh thì không tua ngược qua đêm
+    if (tod - todGoal > 0.6) tod = 0;
+    tod += (todGoal - tod) * (motion ? Math.min(1, real * (fight ? 2.5 : 6)) : 1);
 
     const target = goal();
     if (progress < 1 && from) {
@@ -347,16 +347,17 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
     camera.updateMatrixWorld();
 
     const atmosphere = sampleAtmosphere(tod);
+    const staged = props.view === 'entry' && !props.cine;
     const state = fight?.state;
-    renderer.toneMappingExposure = env.update(atmosphere, time, real, pose.dist, motion, state && state.gust > 0 ? 1 : 0, state?.mist ? 1 : state?.weather === 'mist' ? 0.25 : state?.weather === 'snow' ? 0.3 : 0);
+    renderer.toneMappingExposure = env.update(atmosphere, time, real, pose.dist, motion, state && state.gust > 0 ? 1 : 0, state?.mist ? 1 : state?.weather === 'mist' ? 0.25 : state?.weather === 'snow' ? 0.3 : 0, staged ? 1 : 0);
     const wantFade = props.cine?.solid ? 1 : props.view === 'night' ? 0.2 : props.view === 'day' ? 0.3 : onBoard() ? 0.34 : 1;
     fade += (wantFade - fade) * (motion ? Math.min(1, real * 7) : 1);
     trunkFade += ((props.cine?.solid ? 1 : props.view === 'day' ? 0.42 : props.view === 'night' ? 0.34 : 1) - trunkFade) * (motion ? Math.min(1, real * 7) : 1);
     world.castle.setFade(fade, trunkFade);
     // đợt gió thu tạt lửa: đuốc thu hẹp
-    const torch = atmosphere.torch * (state && state.gust > 0 ? 0.4 : 1);
+    const torch = staged ? 0.8 : atmosphere.torch * (state && state.gust > 0 ? 0.4 : 1);
     // đang đánh thì sói trang trí trong hang/rặng cây nhường chỗ cho quái thật
-    world.update(time, real, torch, fight ? 0 : atmosphere.wolfEyes, motion);
+    world.update(time, real, torch, fight || staged ? 0 : atmosphere.wolfEyes, motion);
     sky.update(atmosphere, tod, motion ? time : 0, camera, onBoard() || props.view === 'night', torch);
     if (fight) {
       dayLayer.setFallen(fight.state.structures.filter((t) => t.hp <= 0).map((t) => t.plot));
@@ -367,7 +368,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
     if (fight) fight.marks = offscreen(fight);
 
     // trạng thái cho QA tự động
-    const settled = progress >= 1 && introAt >= INTRO_SECONDS && Math.abs(tod - todGoal) < 0.005;
+    const settled = progress >= 1 && (!props.fly || flown >= 1) && Math.abs(tod - todGoal) < 0.005;
     settledFrames = settled ? settledFrames + 1 : 0;
     canvas.dataset.settled = String(settledFrames > 2);
     if (settledFrames === 3) {
@@ -425,12 +426,6 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
     if (best >= 0) props.onPlot(best);
   };
   const cancel = () => (drag = null);
-  const skipIntro = () => {
-    if (introAt < INTRO_SECONDS) {
-      introAt = INTRO_SECONDS;
-      tod = props.tod;
-    }
-  };
   const lost = (e: Event) => {
     e.preventDefault();
     stop();
@@ -446,7 +441,6 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', cancel);
-  window.addEventListener('pointerdown', skipIntro);
   canvas.addEventListener('webglcontextlost', lost);
   canvas.addEventListener('webglcontextrestored', restored);
   document.addEventListener('visibilitychange', visibility);
@@ -465,6 +459,7 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
     if (first || prev.hero !== next.hero) world.setHero(next.hero);
     if (first || prev.shards !== next.shards) world.setShards(next.shards);
     if (first || prev.oak !== next.oak) world.setOak(next.oak);
+    if (first || (prev.view === 'entry') !== (next.view === 'entry')) world.setStaging(next.view === 'entry');
     if (!first && prev.quality !== next.quality) {
       governor.setMode(next.quality);
       applyQuality();
@@ -520,7 +515,6 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
     }
     if (!first && prev.view !== next.view) {
       userAz = 0;
-      introAt = INTRO_SECONDS;
       if (pose) {
         from = pose;
         progress = 0;
@@ -547,7 +541,6 @@ function createController(host: HTMLElement, canvas: HTMLCanvasElement, fpsEl: (
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
       canvas.removeEventListener('pointercancel', cancel);
-      window.removeEventListener('pointerdown', skipIntro);
       canvas.removeEventListener('webglcontextlost', lost);
       canvas.removeEventListener('webglcontextrestored', restored);
       document.removeEventListener('visibilitychange', visibility);
@@ -589,7 +582,7 @@ export function OakcrownScene(props: SceneProps) {
 
   useEffect(
     () => controller.current?.update(props),
-    [props.hero, props.shards, props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout, props.night, props.oak, props.quality, props.cine],
+    [props.hero, props.shards, props.view, props.biome, props.tod, props.reducedMotion, props.activeCaves, props.selectedPlot, props.blueprint, props.focusEl, props.onPlot, props.day, props.lookDir, props.onLayout, props.night, props.oak, props.quality, props.cine, props.fly],
   );
 
   return (

@@ -15,7 +15,7 @@ import type { Locale } from './i18n/types';
 import { createBattle } from './game/daySim';
 import { demoBattle } from './game/night/demo';
 import { BIOMES } from './scene/biomes';
-import { OakcrownScene, type SceneView } from './scene/OakcrownScene';
+import { FLY_SECONDS, OakcrownScene, type SceneView } from './scene/OakcrownScene';
 import { CaptureOverlay } from './screens/CaptureOverlay';
 import { DayPhaseScreen } from './screens/DayPhaseScreen';
 import { EntryGate } from './screens/EntryGate';
@@ -30,6 +30,7 @@ import { GuideModal } from './ui/GuideModal';
 import { HeroModal } from './ui/HeroModal';
 import { LanguageModal } from './ui/LanguageModal';
 import { LocaleToast } from './ui/LocaleToast';
+import { StageMapModal } from './ui/StageMapModal';
 import { OakTreeModal } from './ui/OakTreeModal';
 import { PrivacyModal } from './ui/PrivacyModal';
 import { SettingsModal } from './ui/SettingsModal';
@@ -38,7 +39,7 @@ import { RotateOverlay, useRotateNeeded } from './ui/RotateOverlay';
 import { RuneChoiceModal } from './ui/RuneChoiceModal';
 import { StorySlideModal } from './ui/StorySlideModal';
 
-export type ModalId = 'codex' | 'hero' | 'settings' | 'language' | 'guide' | 'privacy' | 'endless' | 'daily' | 'oak';
+export type ModalId = 'map' | 'codex' | 'hero' | 'settings' | 'language' | 'guide' | 'privacy' | 'endless' | 'daily' | 'oak';
 
 function readParams() {
   const q = new URLSearchParams(location.search);
@@ -91,7 +92,7 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
     if (!params.chapter || params.chapter === current.chapter) return levelOrdinal(current);
     return (params.chapter - 1) * LEVELS_PER_CHAPTER + 1;
   });
-  const [tod, setTod] = useState<number>(params.tod ?? (params.preview ? PHASE_T.day : PHASE_T.night));
+  const [tod, setTod] = useState<number>(params.tod ?? (params.preview ? PHASE_T.day : PHASE_T.morning));
   const [modal, setModal] = useState<ModalId | null>(params.oak ? 'oak' : params.mode);
   const [plot, setPlot] = useState<number | null>(null);
   const [building, setBuilding] = useState<BuildingId>('berry_garden');
@@ -114,6 +115,8 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
   const storyRef = useRef(false);
   storyRef.current = !!story;
   const hero: HeroId = params.hero ?? save.selectedHero;
+  // nhịp giới thiệu ở bìa: bay vào cổng rồi chiếu 3 khung Chương 1
+  const [intro, setIntro] = useState<'fly' | 'story' | null>(null);
   const rotate = useRotateNeeded();
   const day = useDayController({
     active: view === 'day',
@@ -244,6 +247,28 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
   };
   const close = () => setModal(null);
   const reducedMotion = save.settings.reducedMotion;
+  const enterLobby = () => {
+    setIntro(null);
+    go('lobby');
+  };
+  const playIntro = () => {
+    sfx.openBell();
+    setIntro('fly');
+  };
+  useEffect(() => {
+    if (intro !== 'fly') return;
+    const quick = reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = setTimeout(() => {
+      setIntro('story');
+      setStory(['c1_in']);
+    }, quick ? 0 : FLY_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [intro, reducedMotion]);
+  const playStage = (no: number) => {
+    sfx.openBell();
+    playLevel(no);
+    go('day');
+  };
 
   return (
     <I18nProvider mode={save.languageMode} manualLocale={save.manualLocale} onPreference={onPreference}>
@@ -264,6 +289,7 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
         oak={save.oakUpgrades}
         quality={save.settings.quality}
         showFps={save.settings.showFps}
+        fly={intro !== null}
         focusEl={focusEl}
         onPlot={onPlot}
       />
@@ -273,11 +299,14 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
             focusRef={setFocusEl}
             continueChapter={save.unlockedLevel > 1 ? current.chapter : null}
             sound={save.settings.sound}
+            leaving={intro !== null}
             onSound={() => update((s) => ({ ...s, settings: { ...s.settings, sound: !s.settings.sound } }))}
             onEnter={() => {
+              if (!save.seenStoryIds.includes('c1_in')) return playIntro();
               sfx.openBell();
               go('lobby');
             }}
+            onIntro={playIntro}
             onModal={setModal}
           />
         )}
@@ -288,12 +317,7 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
             level={level}
             tod={tod}
             onTod={changeTod}
-            onLevel={setLevelNo}
-            onPlay={(no) => {
-              sfx.openBell();
-              playLevel(no);
-              go('day');
-            }}
+            onPlay={playStage}
             onModal={setModal}
           />
         )}
@@ -326,6 +350,9 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
           />
         )}
       </main>
+      {modal === 'map' && (
+        <StageMapModal save={save} level={level} onLevel={setLevelNo} onPlay={playStage} onMode={setModal} onClose={close} />
+      )}
       {modal === 'codex' && <CodexModal save={save} onStory={(id) => setStory([id])} onClose={close} />}
       {modal === 'hero' && (
         <HeroModal
@@ -368,8 +395,10 @@ function Game({ params }: { params: ReturnType<typeof readParams> }) {
         <StorySlideModal
           key={story.join()}
           ids={story}
+          intro={intro === 'story'}
           onDone={() => {
             setStory(null);
+            if (intro) enterLobby();
             update((s) => ({ ...s, seenStoryIds: [...new Set([...s.seenStoryIds, ...story])] }));
           }}
         />

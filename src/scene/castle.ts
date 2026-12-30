@@ -3,12 +3,12 @@ import {
   BoxGeometry, CatmullRomCurve3, MeshBasicMaterial, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, IcosahedronGeometry, LatheGeometry, Mesh,
   MeshLambertMaterial, MeshStandardMaterial, OctahedronGeometry, PointLight, Shape, Sprite, TubeGeometry, Vector2, Vector3, type BufferGeometry,
 } from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SHARDS } from '../game/catalog';
 import type { ShardId } from '../game/types';
 import { oakTotal, type OakUpgrades } from '../game/oakTree';
 import { createOakBloom } from './oakBloom';
-import { basic, glowSprite, groundObjectAt, lambert, mesh, type Tinter } from './kit';
+import { facetClump } from './foliage';
+import { aoDecal, bake, basic, glowSprite, groundObjectAt, lambert, mesh, type Tinter } from './kit';
 import { mulberry32 } from './random';
 import type { Textures } from './textures';
 
@@ -44,25 +44,6 @@ function tube(points: Vector3[], r0: number, r1: number): BufferGeometry {
       v.fromBufferAttribute(pos, k).sub(center).multiplyScalar(r).add(center);
       pos.setXYZ(k, v.x, v.y, v.z);
     }
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/** Cầu lá gồ ghề mềm: đẩy đỉnh theo sóng 3 chiều rồi làm mượt lại. */
-function leafClump(r: number, seed: number): BufferGeometry {
-  const raw = new IcosahedronGeometry(r, r > 1 ? 4 : 3);
-  raw.deleteAttribute('normal');
-  raw.deleteAttribute('uv');
-  const geo = mergeVertices(raw);
-  raw.dispose();
-  const p = geo.attributes.position!;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const y = p.getY(i);
-    const z = p.getZ(i);
-    const k = 1 + 0.11 * Math.sin(x * 5.3 + seed) * Math.sin(y * 5.9 + seed * 2) * Math.sin(z * 5.1 + seed * 3) + 0.035 * Math.sin((x + y) * 11 + z * 9);
-    p.setXYZ(i, x * k, y * k, z * k);
   }
   geo.computeVertexNormals();
   return geo;
@@ -108,6 +89,37 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   groundObjectAt(body, groundY);
   group.add(body);
 
+  // dây leo bám rễ và quấn lên lưng thân (không chạy mặt trước để khỏi che cửa sổ)
+  const vineMat = new MeshLambertMaterial({ color: '#4f7d33', transparent: true });
+  const leafletMat = tint.lambert((b) => b.leaves[1], { transparent: true, flatShading: true });
+  const vines: Mesh[] = [];
+  const leaflets: Mesh[] = [];
+  const leaflet = new IcosahedronGeometry(0.13, 0);
+  const vine = (points: Vector3[]) => {
+    vines.push(mesh(tube(points, 0.075, 0.03), vineMat));
+    const curve = new CatmullRomCurve3(points);
+    for (let k = 1; k < 16; k++) {
+      const p = curve.getPointAt(k / 16);
+      const l = mesh(leaflet, leafletMat, p.x + (rnd() - 0.5) * 0.18, p.y + 0.06, p.z + (rnd() - 0.5) * 0.18);
+      l.scale.set(1.15, 0.45, 0.8);
+      l.rotation.set(rnd(), rnd() * 6, rnd());
+      leaflets.push(l);
+    }
+  };
+  const onTrunk = (a: number, r: number, y: number) => new Vector3(Math.cos(a) * r, groundY + y, Math.sin(a) * r);
+  for (const [a, turn] of [[0.95, 0.5], [2.35, -0.5]] as const) {
+    vine([onTrunk(a - 0.3, 3.5, 0.3), onTrunk(a, 2.6, 0.9), onTrunk(a + turn * 0.3, 1.95, 1.5), onTrunk(a + turn * 0.7, 1.72, 2.5), onTrunk(a + turn * 0.35, 1.7, 3.3)]);
+  }
+  for (const a of [3.6, 5.3]) vine([onTrunk(a, 2.7, 0.5), onTrunk(a + 0.45, 1.9, 1.8), onTrunk(a + 0.9, 1.78, 3.4), onTrunk(a + 1.4, 1.82, 4.6), onTrunk(a + 1.7, 2.0, 5.5)]);
+  for (const [parts, mat] of [[vines, vineMat], [leaflets, leafletMat]] as const) group.add(mesh(bake(parts), mat));
+  vines.forEach((v) => v.geometry.dispose());
+  leaflet.dispose();
+
+  // bóng tiếp xúc dưới gốc cây
+  const treeShade = aoDecal(tex.shadow, 5.2, 5.2, 0.85);
+  treeShade.position.y = groundY + 0.015;
+  group.add(treeShade);
+
   // cành
   const crown = new Group();
   const branchMat = new MeshLambertMaterial({ color: '#7a4f31', map: tex.bark, transparent: true });
@@ -117,24 +129,34 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   };
   ([[3.6, 7.2, 0.6], [-3.6, 7.4, 0.3], [0.5, 8.2, -3.4], [1.4, 8.6, 2.2], [-2.2, 8.0, -2.2], [-1.6, 9.0, 1.8]] as [number, number, number][]).forEach((b) => branch(b));
 
-  // tán lá: cụm cầu mượt, lệch tông theo hướng nắng
-  const leafMats = [0, 1, 2].map((i) => tint.lambert((b) => b.leaves[i]!, { transparent: true }));
+  // tán lá low-poly vát cạnh: 3 tông theo hướng nắng, mỗi tông gộp thành một mesh
+  const leafMats = [0, 1, 2].map((i) => tint.standard((b) => b.leaves[i]!, { transparent: true, vertexColors: true, flatShading: true, roughness: 0.84 }));
   const blobs: [number, number, number, number][] = [
     [0, 9.9, 0, 2.5], [2.6, 8.7, 0.8, 2.0], [-2.7, 8.8, 0.5, 2.1], [0.4, 8.6, -2.7, 2.1], [0.9, 8.7, 2.3, 1.75], [-1.7, 9.6, -1.6, 1.8], [1.8, 9.9, -1.3, 1.7],
     [-1.3, 10.4, 1.0, 1.6], [1.3, 10.9, 0.5, 1.45], [-0.3, 11.3, -0.5, 1.35], [3.8, 7.5, -0.6, 1.4], [-3.9, 7.6, -0.5, 1.45], [2.7, 7.6, -2.3, 1.5],
     [-2.6, 7.7, -2.2, 1.55], [-2.2, 7.8, 2.0, 1.35], [2.6, 7.7, 2.1, 1.3], [-0.4, 8.0, -3.8, 1.35], [0, 7.7, 1.9, 1.15],
   ];
+  const tones: Mesh[][] = [[], [], []];
+  const clump = (tone: number, r: number, seed: number, detail: number, x: number, y: number, z: number) => {
+    const m = mesh(facetClump(r, seed, detail, detail > 1 ? 0.13 : 0.22), leafMats[tone]!, x, y, z);
+    m.rotation.set(rnd() * 0.5, rnd() * 6.28, rnd() * 0.5);
+    tones[tone]!.push(m);
+  };
   blobs.forEach(([x, y, z, r], n) => {
     const light = (y - 9) * 0.6 + x * 0.22 + z * 0.12;
     const tone = light > 0.55 ? 0 : light > -0.65 ? 1 : 2;
-    crown.add(mesh(leafClump(r, n), leafMats[tone]!, x, y, z));
-    // chùm nhỏ viền ngoài, cùng tông để tán liền khối
-    for (let k = 0; k < 5; k++) {
+    clump(tone, r * 0.94, n, 2, x, y, z);
+    // chùm nhỏ viền ngoài phá đường bao tròn; chùm trên cao đón nắng, chùm dưới ngả tối
+    for (let k = 0; k < 9; k++) {
       const a = rnd() * Math.PI * 2;
-      const e = rnd() * 1.6 - 0.5;
-      crown.add(mesh(leafClump(r * (0.36 + rnd() * 0.14), n + k), leafMats[e > 0.7 ? Math.max(0, tone - 1) : tone]!,
-        x + Math.cos(a) * Math.cos(e) * r * 0.78, y + Math.sin(e) * r * 0.78, z + Math.sin(a) * Math.cos(e) * r * 0.78));
+      const e = rnd() * 2 - 0.65;
+      clump(e > 0.6 ? Math.max(0, tone - 1) : e < -0.25 ? Math.min(2, tone + 1) : tone, r * (0.27 + rnd() * 0.17), n * 11 + k, 1,
+        x + Math.cos(a) * Math.cos(e) * r * 0.88, y + Math.sin(e) * r * 0.85, z + Math.sin(a) * Math.cos(e) * r * 0.88);
     }
+  });
+  tones.forEach((parts, tone) => {
+    crown.add(mesh(bake(parts), leafMats[tone]!));
+    parts.forEach((p) => p.geometry.dispose());
   });
   group.add(crown);
 
@@ -197,12 +219,42 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
     return { id: def.id, gem, halo };
   });
 
-  // bậc thềm
-  for (let i = 0; i < 2; i++) {
-    const step = mesh(new BoxGeometry(2.8 - i * 0.4, 0.14, 0.5), stone, 0, 0, 3.55 - i * 0.4);
-    groundObjectAt(step, groundY);
-    if (i) step.position.y += 0.1;
-    group.add(step);
+  // bậc đá trước cổng vòm: ba bậc, mỗi bậc ghép từ các phiến lệch nhau
+  const slabTone = tint.lambert((b) => b.rock);
+  [[3.4, 3.9, 0.08], [2.9, 3.52, 0.16], [2.4, 3.14, 0.24]].forEach(([w, z, h], i) => {
+    const n = 4 - (i > 1 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const slab = mesh(new BoxGeometry(w! / n - 0.05, h!, 0.46), k % 2 ? stone : slabTone, -w! / 2 + (k + 0.5) * (w! / n), groundY + h! / 2, z! + (rnd() - 0.5) * 0.05);
+      slab.rotation.y = (rnd() - 0.5) * 0.06;
+      group.add(slab);
+    }
+  });
+
+  // hai trụ đuốc gỗ bọc đai đồng hai bên lối lên
+  const glows: Sprite[] = [sunGlow];
+  const flames: Mesh[] = [];
+  const braziers: Group[] = [];
+  const iron = new MeshStandardMaterial({ color: '#4a4038', metalness: 0.55, roughness: 0.5 });
+  const flameOuter = basic('#ff9a2c');
+  const flameInner = basic('#fff0a8');
+  for (const sx of [-1.95, 1.95]) {
+    const post = new Group();
+    post.add(mesh(new CylinderGeometry(0.2, 0.24, 0.18, 6), slabTone, 0, 0.09, 0));
+    post.add(mesh(new CylinderGeometry(0.07, 0.11, 1.5, 6), wood, 0, 0.9, 0));
+    for (const y of [0.35, 1.05, 1.55]) post.add(mesh(new CylinderGeometry(0.12, 0.12, 0.07, 8), gold, 0, y, 0));
+    post.add(mesh(new CylinderGeometry(0.24, 0.12, 0.22, 6), iron, 0, 1.73, 0));
+    const fire = new Group();
+    fire.add(mesh(new ConeGeometry(0.17, 0.5, 6), flameOuter, 0, 0.25, 0, false), mesh(new ConeGeometry(0.085, 0.3, 5), flameInner, 0, 0.16, 0.08, false));
+    fire.position.y = 1.82;
+    braziers.push(fire);
+    const g = glowSprite(tex.glow, '#ff9a30', 2.2, 0.6);
+    g.position.y = 2.05;
+    glows.push(g);
+    const shade = aoDecal(tex.shadow, 0.5, 0.5, 0.9);
+    shade.position.y = 0.02;
+    post.add(fire, g, shade);
+    post.position.set(sx, groundY, 3.55);
+    group.add(post);
   }
 
   const cap = lambert('#4a2d18');
@@ -245,10 +297,9 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
   }
 
   // 4 lồng đèn treo dưới cành
-  const glows: Sprite[] = [sunGlow];
-  const flames: Mesh[] = [];
   const limbMat = new MeshLambertMaterial({ color: '#7a4f31', map: tex.bark, transparent: true });
   const chain = lambert('#2e2118');
+  const lanterns: Group[] = [];
   const lanternMat = tint.lambert((b) => b.lantern, { emissive: '#ff9a20', emissiveIntensity: 0.75 });
   for (const [x, z] of [[3.5, 2.2], [-3.5, 2.2], [3.4, -2.4], [-3.4, -2.4]] as const) {
     branch([x, 5.6, z], 0.3, group, limbMat);
@@ -262,6 +313,7 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
     lantern.add(g);
     glows.push(g);
     flames.push(lamp);
+    lanterns.push(lantern);
     group.add(lantern);
   }
 
@@ -308,11 +360,21 @@ export function createCastle(tex: Textures, tint: Tinter, groundY: number): Cast
       bloom.set(total);
     },
     setDensity: (k) => bloom.setDensity(k),
-    update: (time) => bloom.update(time),
+    update(time) {
+      bloom.update(time);
+      // đèn lồng đong đưa quanh điểm treo (đầu trên của dây)
+      lanterns.forEach((l, i) => {
+        const a = Math.sin(time * 1.3 + i * 1.7) * 0.07;
+        l.rotation.z = a;
+        l.position.x = Math.sign(i % 2 ? -1 : 1) * Math.abs(i < 2 ? 3.5 : 3.4) + Math.sin(a) * 1.75;
+        l.position.y = groundY + 3.85 + (1 - Math.cos(a)) * 1.75;
+      });
+      braziers.forEach((f, i) => f.scale.set(1, 1 + Math.sin(time * 11 + i * 2) * 0.14 + Math.sin(time * 23 + i * 5) * 0.08, 1));
+    },
     setFade(opacity, trunk = 1) {
       // giữ depthWrite: chỉ lớp ngoài cùng hiện mờ, không chồng thành đám khói
       for (const m of [...leafMats, branchMat]) m.opacity = opacity;
-      bark.opacity = rootMat.opacity = trunk;
+      bark.opacity = rootMat.opacity = vineMat.opacity = leafletMat.opacity = trunk;
       bloom.flowerMat.opacity = Math.min(1, opacity * 1.4);
       limbMat.opacity = trunk < 1 ? trunk * 0.7 : 1;
       const faded = opacity < 0.97;

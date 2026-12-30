@@ -3,6 +3,7 @@ import { QUALITY_MODES } from '../game/quality';
 import type { Settings } from '../game/types';
 import { useI18n } from '../i18n';
 import { NATIVE_NAMES } from '../i18n/types';
+import { Icon } from './Icons';
 import { Modal } from './Modal';
 
 interface Props {
@@ -38,7 +39,7 @@ export function SettingsModal({ settings, onChange, onModal, onClose }: Props) {
   );
   const names = { auto: m.meta.qAuto, low: m.meta.qLow, medium: m.meta.qMedium, high: m.meta.qHigh };
   return (
-    <Modal title={t('settings')} onClose={onClose} className="settings">
+    <Modal title={t('settings')} icon="gear" onClose={onClose} className="settings">
       <div className="settings__grid">
         <div className="settings__col">
           {toggle('sound', t('sound'))}
@@ -57,10 +58,10 @@ export function SettingsModal({ settings, onChange, onModal, onClose }: Props) {
             ))}
           </div>
           {toggle('showFps', m.meta.fps)}
-          <button className="btn row" onClick={() => onModal('language')} data-qa="set-language"><span>🌐 {t('language')}</span><b>{NATIVE_NAMES[locale]}</b></button>
+          <button className="btn row" onClick={() => onModal('language')} data-qa="set-language"><span><Icon name="globe" /> {t('language')}</span><b>{NATIVE_NAMES[locale]}</b></button>
           <div className="settings__links">
-            <button className="btn row" onClick={() => onModal('guide')}><span>❔ {t('guide')}</span></button>
-            <button className="btn row" onClick={() => onModal('privacy')}><span>🔒 {t('privacyLink')}</span></button>
+            <button className="btn row" onClick={() => onModal('guide')}><span><Icon name="help" /> {t('guide')}</span></button>
+            <button className="btn row" onClick={() => onModal('privacy')}><span><Icon name="lock" /> {t('privacyLink')}</span></button>
           </div>
         </div>
       </div>

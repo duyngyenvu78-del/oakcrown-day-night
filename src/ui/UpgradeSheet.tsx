@@ -2,9 +2,10 @@ import { BUILDING_ICONS } from '../game/catalog';
 import { buildingDef, demolishRefund, plotStats, repairCost } from '../game/daySim';
 import type { DayController } from '../screens/useDayController';
 import { useI18n } from '../i18n';
-import { SheetHead, STAT_LABEL } from './sheetParts';
+import { Glyph, Icon } from './Icons';
+import { Price, SheetHead, STAT_LABEL } from './sheetParts';
 
-const ROLE = { income: '🌾', damage: '⚔️', block: '🛡️', aura: '✨', hold: '⛓️' } as const;
+const ROLE = { income: 'sprout', damage: 'swords', block: 'shield', aura: 'spark', hold: 'link' } as const;
 
 export function UpgradeSheet({ day }: { day: DayController }) {
   const { t, m } = useI18n();
@@ -20,9 +21,7 @@ export function UpgradeSheet({ day }: { day: DayController }) {
   const ruined = placed.hp <= 0;
   const mend = repairCost(battle, plot);
   const title = placed.level === 3 ? (placed.branch === 'b' ? bName : aName) : name;
-  const price = (gold: number, wood: number) => (
-    <span className="price">🍓 {gold}{wood > 0 && <> · 🪵 {wood}</>}</span>
-  );
+  const price = (gold: number, wood: number) => <Price gold={gold} wood={wood} />;
   const poor = (gold: number, wood: number) => (battle.gold < gold || battle.wood < wood ? ' is-poor' : '');
   const arrow = (label: string, a: number, b: number) => (
     <li>
@@ -33,14 +32,14 @@ export function UpgradeSheet({ day }: { day: DayController }) {
 
   return (
     <section className="sheet sheet--day" data-qa="upgrade-sheet">
-      <SheetHead title={`${BUILDING_ICONS[placed.id]} ${title} · ${t(placed.level === 1 ? 'lv1' : placed.level === 2 ? 'lv2' : 'lv3')}`} onClose={day.closeSheet} />
+      <SheetHead title={<><Glyph emoji={BUILDING_ICONS[placed.id]} /> {title} · {t(placed.level === 1 ? 'lv1' : placed.level === 2 ? 'lv2' : 'lv3')}</>} onClose={day.closeSheet} />
       <div className="sheet__body">
         {hurt && (
           <div className="hpline">
-            <span>{ruined ? `🧱 ${m.night.ruined}` : `${t('statHp')} ${placed.hp}/${placed.maxHp}`}</span>
+            <span>{ruined ? <><Icon name="warn" /> {m.night.ruined}</> : `${t('statHp')} ${placed.hp}/${placed.maxHp}`}</span>
             <i><em style={{ width: `${(placed.hp / placed.maxHp) * 100}%` }} /></i>
             <button className={`btn branch__go${battle.wood < mend ? ' is-poor' : ''}`} onClick={day.repair} data-qa="repair">
-              🔧 {m.night.repair} · 🪵 {mend}
+              <Icon name="hammer" /> {m.night.repair} · <Icon name="wood" /> {mend}
             </button>
           </div>
         )}
@@ -61,7 +60,7 @@ export function UpgradeSheet({ day }: { day: DayController }) {
                 const next = plotStats({ id: placed.id, level: 3, branch: br.slot }, plot);
                 return (
                   <article className={`branch branch--${br.slot}`} key={br.slot}>
-                    <small>{ROLE[def.statKey]} {t(br.slot === 'a' ? 'branchA' : 'branchB')}</small>
+                    <small><Icon name={ROLE[def.statKey]} /> {t(br.slot === 'a' ? 'branchA' : 'branchB')}</small>
                     <h4>{br.slot === 'a' ? aName : bName}</h4>
                     <p>{br.slot === 'a' ? aDesc : bDesc}</p>
                     <button className={`btn branch__go${poor(br.cost, br.wood)}`} onClick={() => day.upgrade(br.slot)} data-qa={`branch-${br.slot}`}>

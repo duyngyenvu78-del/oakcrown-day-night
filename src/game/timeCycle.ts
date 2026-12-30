@@ -22,7 +22,7 @@ export interface Atmosphere {
   night: number;
 }
 
-export const PHASE_T = { dawn: 0, day: 0.28, dusk: 0.6, night: 0.82 } as const;
+export const PHASE_T = { dawn: 0, morning: 0.24, day: 0.28, dusk: 0.6, night: 0.82 } as const;
 
 type Key = Omit<Atmosphere, 'torch' | 'wolfEyes'> & { t: number };
 
@@ -41,9 +41,11 @@ const k = (
 
 const KEYS: Key[] = [
   k(0.0, '#6f9fd8', '#ffd3a0', '#e9c7a8', '#ffc98a', 2.0, 0.42, -1.1, '#cfe2ff', '#6b5a3a', 1.0, 1.02, 0.15),
+  // bình minh trong trẻo (mặc định ở Sảnh): nắng vàng xiên từ trước-trái, bóng xanh trời
+  k(0.24, '#4f97e4', '#ffe4b4', '#d6dcc4', '#ffd48e', 3.05, 0.62, -0.75, '#b8d6ff', '#93683a', 0.95, 1.05, 0),
   k(0.28, '#4f9fe6', '#cdeeff', '#c3ddd8', '#fff3d6', 2.7, 1.05, 0.5, '#dcefff', '#6f7a44', 1.15, 1.0, 0),
   k(0.58, '#574a8f', '#ff9a52', '#c9825f', '#ff8a3a', 2.2, 0.34, 1.15, '#ffc7a0', '#4f3a3a', 0.85, 1.05, 0.25),
-  k(0.8, '#0c1238', '#39406f', '#252c55', '#9db6ff', 1.15, 0.85, -0.6, '#6d7fd0', '#1d2038', 0.8, 1.12, 1),
+  k(0.8, '#090c34', '#483a7c', '#2a2560', '#93aaff', 1.25, 0.85, -0.6, '#6670d6', '#2a1a34', 0.75, 1.14, 1),
   k(1.0, '#3d5a9e', '#f7b7a0', '#b79aa8', '#ffc4a0', 1.5, 0.3, -1.3, '#b9c8f5', '#4d4250', 0.9, 1.05, 0.35),
 ];
 

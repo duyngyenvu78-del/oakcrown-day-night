@@ -1,5 +1,6 @@
 import { runeDef, type RuneId } from '../game/runes';
 import { format, useI18n } from '../i18n';
+import { Glyph, Icon } from './Icons';
 
 interface Props {
   offer: readonly RuneId[];
@@ -15,16 +16,16 @@ export function RuneChoiceModal({ offer, rerolls, onPick, onReroll }: Props) {
     <div className="modal">
       <div className="modal__panel runepick" role="dialog" aria-modal="true" aria-label={m.season.ui.runeTitle} data-qa="runes">
         <header className="modal__head">
-          <h2>🌙 {m.season.ui.runeTitle}</h2>
+          <h2><Icon name="moon" />{m.season.ui.runeTitle}</h2>
           {rerolls > 0 && (
-            <button className="btn runepick__reroll" onClick={onReroll} data-qa="reroll">🔄 {format(m.meta.reroll, { n: rerolls })}</button>
+            <button className="btn runepick__reroll" onClick={onReroll} data-qa="reroll"><Icon name="refresh" /> {format(m.meta.reroll, { n: rerolls })}</button>
           )}
         </header>
         <div className="modal__body">
           <p className="runepick__hint">{m.season.ui.runeHint}</p>
           {offer.map((id, i) => (
             <button key={id} className={`btn runecard runecard--${runeDef(id).group}`} onClick={() => onPick(id)} data-qa={`rune-${i}`}>
-              <span aria-hidden="true">{runeDef(id).icon}</span>
+              <span aria-hidden="true"><Glyph emoji={runeDef(id).icon} /></span>
               <span>
                 <b>{m.season.runes[id][0]}</b>
                 <small>{m.season.runes[id][1]}</small>
